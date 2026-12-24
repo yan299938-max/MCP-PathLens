@@ -12,6 +12,7 @@ from tkinter import filedialog, ttk
 from dashboard import bind_open, clear, make_table, panel
 from pathlens import digest, write_text
 from usage import demo_usage, scan_usage, usage_csv
+from report_dialog import ReportDialog
 
 
 class UsagePage:
@@ -105,6 +106,10 @@ class UsagePage:
         self.export.pack(side='right', padx=9)
         toggle = t('返回本机', 'Local data') if self.demo else t('离线示例', 'Offline demo')
         app.button(top, toggle, self.switch).pack(side='right')
+        self.report = app.button(top, t('使用报告', 'Report'), lambda: ReportDialog(self, data), True)
+        self.report.pack(side='right', padx=9)
+        if not data or not data.buckets or self.busy:
+            self.report.configure(state='disabled', bg=c['soft'], disabledforeground=c['muted'])
         controls = tk.Frame(page, bg=c['bg'])
         controls.pack(fill='x', pady=(0, 12))
         for n, title in [(1, t('今天', 'Today')), (7, t('近 7 天', '7 days')), (30, t('近 30 天', '30 days')),

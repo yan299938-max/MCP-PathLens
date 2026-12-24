@@ -8,7 +8,7 @@ A read-only Windows desktop app that checks local MCP paths in a Codex TOML file
 
 ## Quick start
 
-1. Run `MCP-PathLens.exe` or start from source with `python app.py`. Python 3.11+ with Tk is sufficient for the source version.
+1. Run `MCP-PathLens.exe` or start from source with `python app.py`. The source version uses Python 3.11+, Tk and Pillow. Install Pillow with `python -m pip install Pillow`.
 2. Choose **English** in the sidebar. Select **Try demo** to explore two sample baselines, or **Open config** to inspect a TOML file. The default is `%CODEX_HOME%\config.toml`, falling back to `%USERPROFILE%\.codex\config.toml`.
 3. When your setup works, select **Save baseline**. After an update press **F5**, choose a snapshot under **Compare with**, then click **Changed / removed**. Removed services are summarized by count because only fingerprints are retained. Each file keeps up to 20 manual snapshots, including an existing v0.1 baseline.
 4. In **Overview**, click a ring segment or a service to open **Diagnostics**. In **Baselines**, click a row to compare the current scan against that snapshot. Added, modified and removed counts are separate on these two pages. In **Diagnostics**, the change filter includes additions. Click a status to filter services. Press **Ctrl+F** to search by name or ID and **Esc** to clear the search. **All services** resets the status filter.
@@ -27,6 +27,12 @@ Switch between **Models**, **Projects** and **Sessions**. Choose a project to se
 The dashboard reads rollout JSONL files from sessions and archived_sessions under CODEX_HOME (default ~/.codex). Dates use the computer’s local timezone. It uses cumulative counter differences and per-call counters, ignoring repeated totals and duplicate event copies. Model attribution follows the latest turn context in each log. Partial logs, missing fields and copied sessions can affect coverage. Cached input is included in input, and reasoning tokens are included in output. The cache share is cached input divided by input. Missing cache information gives a dash. This is local usage, independent of plan limits or billing.
 
 CSV export includes separate daily and model summaries for the selection. Use one group at a time to avoid counting totals twice. The export includes model IDs and counts. It omits prompts, responses, paths and session IDs.
+
+## Usage report
+
+Open **Token usage → Report** and choose a calendar year, the last 365 days or the current filters. The current year ends today. Calendar years and rolling reports include all projects and models. Only **Current filters** uses the dashboard's selected day, project and model. Review the top three models by token volume, toggle **Hide model names** if desired, then save a 1080 × 1440 PNG locally. The poster summarizes available logs and excludes folder paths, session IDs and chat text.
+
+![Annual report preview with simulated data](report-preview.png)
 
 ## API benchmark
 
@@ -65,6 +71,12 @@ First text is time to the first nonblank content delta. Total time includes the 
 
 CSV 导出包含日期和模型两组汇总，分析时只选一组，避免重复加总。导出包含模型名与统计值，省略会话 ID、路径、提问和回复内容。
 
+### 使用报告
+
+在「Token 用量 → 使用报告」选择自然年、最近 365 天或当前筛选。今年统计到今天。自然年和最近 365 天汇总全部项目及模型，「当前筛选」沿用用量页选中的日期、项目和模型。报告按 Token 总量展示前三个模型，工作目录按路径去重。统计仅覆盖本机现有日志，底部标注有用量记录的首末日期。
+
+可切换深浅配色、隐藏模型名，预览后保存 1080 × 1440 PNG。海报省略目录路径、会话标识和对话内容。离线示例生成的海报带有模拟数据标识。
+
 ### API 测速
 
 点击「API 测速 → 离线示例」查看模拟数据。实测时填写兼容 OpenAI Chat Completions 流式协议的 HTTPS 地址（本机回环地址也支持 HTTP），保留服务商要求的 /v1 等前缀。测速时可以切换到其他页面继续工作。密钥仅保存在本次会话的内存中，修改地址或退出应用时清除。点击「获取模型」向该地址请求模型列表，也可直接输入最多 8 个模型 ID。
@@ -87,7 +99,7 @@ Python 3.12 x64 and PyInstaller 6.22.3 were used for the Windows build. In Power
 
 ```powershell
 python -m venv .venv
-./.venv/Scripts/python.exe -m pip install pyinstaller==6.22.3
+./.venv/Scripts/python.exe -m pip install pyinstaller==6.22.3 Pillow==13.0.0
 ./build.ps1
 ```
 
