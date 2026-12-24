@@ -49,6 +49,7 @@ class Summary:
     peak: date
     skipped: int
     activity: Activity
+    client: str
 
 
 def summarize_report(data, period, model=None, project=None):
@@ -63,7 +64,7 @@ def summarize_report(data, period, model=None, project=None):
     return Summary(period, total, daily, [(name, row.total) for name, row in models.items()],
                    len(projects.keys() - {''}), len(sessions), sum(row.total > 0 for row in daily.values()),
                    max(daily, key=lambda day: daily[day].total), data.skipped,
-                   data.activity(daily, model, project))
+                   data.activity(daily, model, project), data.client)
 
 
 @lru_cache(maxsize=96)
@@ -118,7 +119,8 @@ def render_report(report, english=False, dark=True, hide_models=False, demo=Fals
     draw.line([(99, 80), (113, 94)], fill='#69f2c3', width=6)
     draw.line([(77, 66), (85, 73), (96, 60)], fill='white', width=3)
     text(129, 68, 'PathLens', 36, 'white', True)
-    text(1014, 68, tr('模拟数据', 'DEMO DATA') if demo else 'CODEX  /  LOCAL', 24, '#8aead3', True, True)
+    source = 'ALL CLIENTS' if report.client == 'All' else report.client.upper()
+    text(1014, 68, tr('模拟数据', 'DEMO DATA') if demo else source + '  /  LOCAL', 24, '#8aead3', True, True)
     title = tr('我的 AI 使用节奏', 'My AI rhythm') if rhythm else tr('我的 AI 使用报告', 'My AI usage')
     text(66, 163, title, 53, 'white', True)
     text(66, 222, f'{period.title}    /    {period.start:%Y.%m.%d} – {period.end:%Y.%m.%d}', 25, '#b6cddc')

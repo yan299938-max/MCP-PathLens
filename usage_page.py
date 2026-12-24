@@ -2,6 +2,7 @@
 
 import ntpath
 import queue
+import sqlite3
 import threading
 import tkinter as tk
 from collections import Counter
@@ -11,7 +12,10 @@ from tkinter import filedialog, ttk
 
 from dashboard import bind_open, clear, make_table, panel
 from pathlens import digest, write_text
-from usage import demo_usage, scan_usage, usage_csv
+from clients import CLIENTS, scan_clients
+from cost_dialog import CostDialog
+from pricing import estimate, money, parse_rates, rate_key, store_rates
+from usage import demo_usage, usage_csv
 from report_dialog import ReportDialog
 
 
@@ -28,11 +32,21 @@ class UsagePage:
         self.cell = 1
         self.model = None
         self.data = None
+        self.sources = {}
+        self.client = 'Codex'
+        self.rates = self.load_rates()
         self.busy = False
         self.updated = ''
         self.demo = False
         self.day = None
         self.step = 1
+
+    @staticmethod
+    def load_rates():
+        try:
+            return store_rates()
+        except (sqlite3.Error, OSError, ValueError):
+            return {}
 
     def mount(self, page):
         self.page = page
@@ -53,7 +67,7 @@ class UsagePage:
 
         def run():
             try:
-                messages.put(scan_usage())
+                messages.put(scan_clients())
             except Exception:
                 messages.put(None)
 
@@ -65,7 +79,8 @@ class UsagePage:
                 return
             self.busy = False
             if data is not None:
-                self.data = data
+                self.sources = data
+                self.data = data[self.client]
                 self.updated = datetime.now().strftime('%H:%M:%S')
             self.render()
             if data is None and not self.demo:
@@ -76,9 +91,29 @@ class UsagePage:
 
     def switch(self):
         self.demo = not self.demo
+        if self.demo:
+            self.actual_client = self.client
+            self.client = 'Codex'
+            self.rates = {rate_key('Codex', 'demo-' + name): parse_rates(prices) for name, prices in [
+                ('flash', ('0.2', '0.05', '', '0.8')), ('coder', ('1', '0.25', '', '4')),
+                ('reasoning', ('2', '0.5', '', '8'))]}
+        else:
+            self.client = self.actual_client
+            self.data = self.sources.get(self.client)
+            self.rates = self.load_rates()
         self.model = None
         self.reset_scope()
         self.open()
+
+    def pick_client(self, event):
+        self.select_client((*CLIENTS, 'All')[event.widget.current()])
+
+    def select_client(self, client):
+        self.client = client
+        self.data = self.sources.get(self.client)
+        self.group = 'client' if client == 'All' else 'model'
+        self.model = None
+        self.reset_scope()
 
     def select_days(self, days):
         self.days = days
@@ -113,10 +148,21 @@ class UsagePage:
         app.button(top, toggle, self.switch).pack(side='right')
         self.report = app.button(top, t('使用报告', 'Report'), lambda: ReportDialog(self, data), True)
         self.report.pack(side='right', padx=9)
+        self.cost = app.button(top, t('费用估算', 'Costs'), lambda: CostDialog(self))
+        self.cost.pack(side='right')
+        self.cost.configure(state='disabled')
         if not data or not data.buckets or self.busy:
             self.report.configure(state='disabled', bg=c['soft'], disabledforeground=c['muted'])
         controls = tk.Frame(page, bg=c['bg'])
         controls.pack(fill='x', pady=(0, 12))
+        clients = (*CLIENTS, 'All')
+        self.client_picker = ttk.Combobox(controls, width=13, state='readonly',
+                                          values=(*CLIENTS, t('全部客户端', 'All clients')))
+        self.client_picker.current(clients.index(self.client))
+        self.client_picker.pack(side='left', padx=(0, 10))
+        self.client_picker.bind('<<ComboboxSelected>>', self.pick_client)
+        if self.demo or not self.sources or self.busy:
+            self.client_picker.configure(state='disabled')
         for n, title in [(1, t('今天', 'Today')), (7, t('近 7 天', '7 days')), (30, t('近 30 天', '30 days')),
                          (365, t('近一年', '365 days'))]:
             app.button(controls, title, lambda days=n: self.select_days(days), n == self.days).pack(side='left', padx=(0, 5))
@@ -125,7 +171,7 @@ class UsagePage:
         if self.demo:
             note = t('模拟数据，仅用于体验筛选和图表。', 'Simulated data for preview only.')
         elif self.busy:
-            note = t('正在读取本机 Codex 用量记录…', 'Reading local Codex usage…')
+            note = t('正在读取本机客户端用量记录…', 'Reading client usage locally…')
         elif data:
             note = t(f'{self.updated} 更新   ·   已读 {data.files} 份本机日志，跳过 {data.skipped} 项   ·   本机时间，按日志统计，非订阅额度。',
                      f'{self.updated}   ·   {data.files} local logs, {data.skipped} skipped   ·   Local time. Log usage only, excludes plan limits.')
@@ -136,11 +182,11 @@ class UsagePage:
         if not data or not data.buckets:
             frame = panel(app, page)
             frame.pack(fill='both', expand=True)
-            hint = t('正在汇总…', 'Loading…') if self.busy else t('未找到 Codex 用量记录', 'No Codex usage records found')
+            hint = t('正在汇总…', 'Loading…') if self.busy else t('未找到可统计的用量记录', 'No recorded usage found')
             app.label(frame, hint, 13, bold=True).pack(pady=(54, 12))
             if not self.busy:
-                app.label(frame, t('读取 Codex 主目录下的 sessions 与 archived_sessions。',
-                                   'Reads sessions and archived_sessions in your Codex home.'), 10, 'muted').pack()
+                app.label(frame, t('请查看上方客户端选项，或使用离线示例。',
+                                   'Choose another client above or try the offline demo.'), 10, 'muted').pack()
             return
         if self.focus_day and (self.day - self.focus_day).days not in range(self.days):
             self.focus_day = None
@@ -149,7 +195,7 @@ class UsagePage:
         if self.model not in self.names:
             self.model = None
         labels = [t('全部模型', 'All models')] + [name or t('未知模型', 'Unknown') for name in models]
-        picker = ttk.Combobox(controls, values=labels, state='readonly', width=30, font=('Microsoft YaHei UI', 10))
+        picker = ttk.Combobox(controls, values=labels, state='readonly', width=22, font=('Microsoft YaHei UI', 10))
         picker.pack(side='right')
         picker.current(self.names.index(self.model))
         picker.bind('<<ComboboxSelected>>', self.select_model)
@@ -159,19 +205,31 @@ class UsagePage:
         totals, self.export_days, self.models = data.summarize(span, end, self.model, project=self.project)
         if self.models and not self.demo and not self.busy:
             self.export.configure(state='normal')
+        if self.models and not self.busy:
+            self.cost.configure(state='normal')
+        priced = []
+        for name, usage in self.models.items():
+            cost = estimate(usage, self.rates.get(rate_key(self.client, name)))
+            if cost is not None:
+                priced.append(cost.total)
+        subtotal = money(sum(priced)) if priced else t('待设单价', 'Set rates')
+        if not self.models:
+            subtotal = '—'
+        coverage = f'{len(priced)}/{len(self.models)}'
         stats = tk.Frame(page, bg=c['bg'])
         stats.pack(fill='x', pady=(0, 12))
         rate = '—' if totals.cache_rate is None else f'{totals.cache_rate:.1%}'
         metrics = [(t('总用量', 'Total tokens'), f'{totals.total:,}', 'ink'),
                    (t('输入', 'Input'), f'{totals.inputs:,}', 'change'),
                    (t('输出', 'Output'), f'{totals.outputs:,}', 'ink'),
-                   (t('缓存输入占比', 'Cached input share'), rate, 'ok')]
+                   (t('缓存输入占比', 'Cached input'), rate, 'ok'),
+                   (t('估算 USD · ', 'Est. USD · ') + coverage, subtotal, 'change')]
         for i, (title, value, color) in enumerate(metrics):
             stats.columnconfigure(i, weight=1, uniform='numbers')
             box = panel(app, stats)
-            box.grid(row=0, column=i, sticky='ew', padx=(0, 10 if i < 3 else 0))
+            box.grid(row=0, column=i, sticky='ew', padx=(0, 9 if i < len(metrics)-1 else 0))
             app.label(box, title, 9, 'muted').pack(anchor='w', padx=14, pady=(9, 0))
-            app.label(box, value, 16 if len(value) < 12 else 13, color, True).pack(anchor='w', padx=14, pady=(0, 9))
+            app.label(box, value, 14 if len(value) < 12 else 11, color, True).pack(anchor='w', padx=10, pady=(0, 9))
         body = tk.Frame(page, bg=c['bg'])
         body.pack(fill='both', expand=True)
         body.columnconfigure(0, weight=1)
@@ -218,6 +276,10 @@ class UsagePage:
         tabs = tk.Frame(bottom, bg=c['card'])
         tabs.pack(fill='x', padx=16, pady=(6, 0))
         groups = {'model': t('模型', 'Models'), 'project': t('项目', 'Projects'), 'session': t('会话', 'Sessions')}
+        if self.client == 'All':
+            groups = {'client': t('客户端', 'Clients'), **groups}
+        elif self.group == 'client':
+            self.group = 'model'
         for key, label in groups.items():
             button = app.button(tabs, label, lambda group=key: self.select_group(group), self.group == key)
             button.configure(pady=3)
@@ -238,7 +300,7 @@ class UsagePage:
         if not self.models:
             self.table.insert('', 'end', values=(t('所选日期内没有用量记录。', 'No usage for these dates.'),))
             return
-        self.table.configure(cursor='hand2' if self.group == 'project' else 'arrow')
+        self.table.configure(cursor='hand2' if self.group in ('client', 'project') else 'arrow')
         _, _, groups = data.summarize(span, end, self.model, self.group, self.project)
         self.group_keys = list(groups)
         labels = [self.project_label(name) for name in groups] if self.group == 'project' else []
@@ -257,6 +319,8 @@ class UsagePage:
                               f'{row.total / totals.total:.1%}', f'{row.inputs:,}', f'{row.outputs:,}', rate))
         if self.group == 'project':
             bind_open(self.table, self.open_project)
+        elif self.group == 'client':
+            bind_open(self.table, lambda index: self.select_client(self.group_keys[index]))
 
     def project_label(self, directory):
         return ntpath.basename(directory) or directory or self.t('未知项目', 'Unknown project')
@@ -381,7 +445,7 @@ class UsagePage:
             try:
                 if Path(filename).suffix.lower() != '.csv':
                     raise ValueError
-                write_text(Path(filename), usage_csv(self.export_days, self.models))
+                write_text(Path(filename), usage_csv(self.export_days, self.models, self.rates, self.client))
                 self.status.configure(text=self.t('已导出按日期、按模型两组汇总数据。', 'Exported daily and model summaries.'))
             except (OSError, ValueError):
                 self.status.configure(text=self.t('请选择可写入的 CSV 文件。', 'Choose a writable CSV file.'))

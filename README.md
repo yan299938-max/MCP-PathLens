@@ -18,7 +18,15 @@ A successful path check confirms filesystem availability only. The app reads one
 
 ## Token usage
 
-Open **Token usage** to scan Codex rollout files in the background. Choose today, 7, 30 or 365 days and a model. Hover for exact counts. Click a bar or heatmap cell to filter the summary and rankings to that day. Click it again to return to the period. **F5** rereads local files. **Offline demo** uses synthetic data.
+Open **Token usage** to scan local logs in the background. Pick Codex, Claude Code, Gemini CLI, OpenCode, or **All clients** to compare them. Choose today, 7, 30 or 365 days and a model. Hover for exact counts. Click a bar or heatmap cell to filter the summary and rankings to that day. Click it again to return to the period. **F5** rereads local files. **Offline demo** uses synthetic data and rates.
+
+The usage page reads Codex rollouts, Claude Code assistant usage in ~/.claude/projects/**/*.jsonl, Gemini CLI token records in ~/.gemini/tmp/*/chats/session-*.json or .jsonl, and OpenCode's ~/.local/share/opencode/opencode.db in read-only mode. It respects CODEX_HOME, CLAUDE_CONFIG_DIR, GEMINI_CLI_HOME (parent of .gemini) and XDG_DATA_HOME. Availability depends on local log retention and schema. The same request logged by different clients may appear twice in the combined view. Configuration diagnostics still target Codex TOML.
+
+### Costs
+
+Open **Costs** and select a model. Enter USD per million ordinary input, cache read, cache write and output tokens. Leave unavailable prices blank and use 0 for explicitly free rates. Save to apply the rate card to all dates for that client and model, or save four blanks to remove it. Rates are stored locally in rates.sqlite3 under the PathLens data directory. Only models with sufficient usage and price data contribute to the subtotal. Coverage counts priced models. Net savings compares ordinary input pricing against actual input categories, including cache writes. CSV model rows include USD estimates and savings when available. This simple estimate excludes tiering, subscriptions and other charges.
+
+![Cost preview using fictional demo rates](cost-preview.png)
 
 Switch between **Models**, **Projects** and **Sessions**. Choose a project to see its sessions. A project is a working directory recorded in the turn or session metadata. Folder names appear locally, with short fingerprints for matching names. Session labels use the local start time (or first observed usage) and a short fingerprint. The rolling heatmap colors reflect quartiles of nonzero daily totals within the current scope. Empty days have no recorded usage.
 
@@ -64,6 +72,16 @@ First text is time to the first nonblank content delta. Total time includes the 
 在「路径诊断」点击顶部状态卡片筛选服务，点击「全部服务」取消状态筛选。Ctrl+F 按名称或编号搜索，Esc 清空搜索。侧边栏下方可切换语言和深浅主题，偏好保存在本机。报告按当前语言导出，包含整份配置的检查结果。
 
 ### Token 用量
+
+在日期左边切换 Codex、Claude Code、Gemini CLI、OpenCode 或「全部客户端」。合并视图支持按客户端排名，点击一行可查看该工具的用量。打开用量页后，程序在后台读取本机现有日志，无需密钥。多客户端支持限于用量分析，路径诊断仍针对 Codex。
+
+Claude Code 按回复 ID 对重复内容块去重。Gemini CLI 读取 JSON 和 JSONL 中带 tokens 的模型回复，仅有用户消息时无法统计。OpenCode 以只读方式查询本机 SQLite 消息表。不同客户端的日志独立汇总，若同一请求被多个客户端记录，合并后可能重复。工作目录缺失时归入未知项目。
+
+### 费用估算
+
+点击「费用估算」并选择模型，依次填写普通输入、缓存读取、缓存写入和输出的单价，单位为美元 / 百万 Token。空白表示未知，明确免费填 0。输入时预览，保存后按客户端与模型分别应用到所有日期。清空四项后保存可移除价格。离线示例只使用虚构价格。
+
+普通输入量从全部输入中扣除缓存读取和写入。估算费用为四项用量乘各自单价后相加再除以一百万，推理输出只计一次。缓存净节省以全部输入按普通价计费为基准，扣除普通输入、缓存读写费用后得到，可能为负。覆盖数表示已计价模型数 / 所选模型数。缺少必要单价或用量明细时，该模型不参与小计。CSV 在模型行附费用和节省金额，缺失留空。单价以客户端和模型的指纹为索引，保存在本机 rates.sqlite3。固定单价估算不包含阶梯价、订阅费或其他收费。
 
 侧边栏点击「Token 用量」开始后台读取本机日志。支持今天、近 7 天、近 30 天和最近 365 天，按本机自然日统计，包含今天。可按模型筛选，鼠标悬停查看每日明细。点击柱形或热力图日期可查看当天的统计卡片和排行，再点一次回到整个时段。按 F5 刷新。「离线示例」使用独立的模拟数据。
 

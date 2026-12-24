@@ -9,6 +9,7 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 
 from pathlens import default_config
+from pricing import estimate, rate_key
 
 
 @dataclass
@@ -19,6 +20,7 @@ class Usage:
     outputs: int = 0
     reasoning: int = 0
     unknown_cache: int = 0
+    written: int = 0
 
     def add(self, other):
         self.total += other.total
@@ -27,6 +29,7 @@ class Usage:
         self.outputs += other.outputs
         self.reasoning += other.reasoning
         self.unknown_cache += other.unknown_cache
+        self.written += other.written
 
     @property
     def cache_rate(self):
@@ -41,6 +44,7 @@ class Usage:
 
 @dataclass
 class LogData:
+    client: str = 'Codex'
     buckets: dict = field(default_factory=lambda: defaultdict(Usage))
     hourly: dict = field(default_factory=lambda: defaultdict(int))
     started: dict = field(default_factory=dict)
@@ -81,7 +85,10 @@ class LogData:
                 continue
             if project is not None and project != directory:
                 continue
-            key = {'model': name, 'project': directory, 'session': session}[group]
+            if group == 'client':
+                key = name.partition(' / ')[0] if self.client == 'All' else self.client
+            else:
+                key = {'model': name, 'project': directory, 'session': session}[group]
             daily[day].add(counts)
             groups[key].add(counts)
             total.add(counts)
@@ -130,9 +137,11 @@ def counters(data):
         return Usage(total=total, unknown_cache=1)
     cache = data.get('cached_input_tokens')
     reasoning = data.get('reasoning_output_tokens')
-    known = number(cache) and cache <= inputs
+    written = data.get('cache_write_input_tokens', 0)
+    known = number(cache) and number(written) and cache + written <= inputs
     return Usage(total, inputs, cache if known else 0, outputs,
-                 reasoning if number(reasoning) and reasoning <= outputs else 0, int(not known and inputs > 0))
+                 reasoning if number(reasoning) and reasoning <= outputs else 0, int(not known and inputs > 0),
+                 written if known else 0)
 
 
 def increment(current, previous, last):
@@ -154,9 +163,10 @@ def increment(current, previous, last):
     reasoning = current.reasoning - previous.reasoning
     if min(inputs, outputs) < 0 or inputs + outputs != delta:
         return Usage(total=delta, unknown_cache=1)
-    known = not (current.unknown_cache or previous.unknown_cache) and 0 <= cache <= inputs
+    written = current.written - previous.written
+    known = not (current.unknown_cache or previous.unknown_cache) and min(cache, written) >= 0 and cache + written <= inputs
     return Usage(delta, inputs, cache if known else 0, outputs,
-                 reasoning if 0 <= reasoning <= outputs else 0, int(not known and inputs > 0))
+                 reasoning if 0 <= reasoning <= outputs else 0, int(not known and inputs > 0), written if known else 0)
 
 
 def read_rollout(path, result, seen):
@@ -242,18 +252,24 @@ def scan_usage(home=None):
     return result
 
 
-def usage_csv(daily, models):
+def usage_csv(daily, models, prices=None, client='Codex'):
     buf = io.StringIO()
     writer = csv.writer(buf, lineterminator='\n')
     writer.writerow(['group', 'label', 'total_tokens', 'input_tokens', 'cached_input_tokens',
-                     'output_tokens', 'reasoning_output_tokens', 'unclassified_tokens', 'cache_ratio'])
+                     'output_tokens', 'reasoning_output_tokens', 'unclassified_tokens', 'cache_ratio',
+                     'cache_write_tokens', 'client_scope', 'model_estimate_usd', 'model_cache_savings_usd'])
     for group, values in [('day', daily), ('model', models)]:
         for key, row in values.items():
             label = str(key or 'Unknown')
             if label.lstrip().startswith(('=', '+', '-', '@')):
                 label = "'" + label
+            result = None
+            if group == 'model' and prices:
+                result = estimate(row, prices.get(rate_key(client, key)))
             writer.writerow([group, label, row.total, row.inputs, row.cached if not row.unknown_cache else None,
-                             row.outputs, row.reasoning, row.unclassified, row.cache_rate])
+                             row.outputs, row.reasoning, row.unclassified, row.cache_rate,
+                             row.written if not row.unknown_cache else None, client,
+                             result.total if result else None, result.savings if result else None])
     return '\ufeff' + buf.getvalue()
 
 
