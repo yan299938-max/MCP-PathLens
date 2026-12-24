@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
-VERSION = '0.2.0'
+VERSION = '0.3.0'
 HISTORY_LIMIT = 20
 STATES = {'error': '发现异常', 'review': '待确认', 'ok': '路径可用', 'skip': '已跳过'}
 # Severity, observation, next action. Reports contain only these fixed phrases.

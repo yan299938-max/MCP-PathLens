@@ -8,6 +8,8 @@ import tkinter as tk
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
+from bench_window import BenchWindow
+
 from pathlens import (
     EN_STATES, HISTORY_LIMIT, STATES, VERSION, Check, ConfigError, Service, compare,
     data_dir, default_config, read_history, report, rule, save_baseline, scan, snapshot, write_text,
@@ -134,6 +136,7 @@ class App:
         self.button(bar, mode, lambda: self.appearance('dark')).pack(side='right', padx=10)
         self.toggle = self.button(bar, '', self.switch)
         self.toggle.pack(side='right')
+        self.button(bar, t('API 测速', 'API benchmark'), lambda: BenchWindow(self), True).pack(side='right', padx=10)
 
         foot = tk.Frame(root, bg=c['card'], padx=26, pady=14)
         foot.pack(side='bottom', fill='x')
@@ -230,6 +233,9 @@ class App:
 
     def reload(self):
         t = self.tr
+        self.reselect = None
+        if self.table.selection() and self.table.selection()[0].isdigit():
+            self.reselect = self.services[int(self.table.selection()[0])].name
         self.error = ''
         self.history = []
         self.history_error = False
@@ -323,7 +329,11 @@ class App:
         rows = self.table.get_children()
         self.list_title.configure(text=self.tr('服务列表', 'Services') + f'  /  {len(rows)}')
         if rows:
-            self.table.selection_set(rows[0])
+            target = next((row for row in rows if row.isdigit() and
+                           self.services[int(row)].name == self.reselect), rows[0])
+            self.table.selection_set(target)
+            self.table.see(target)
+        self.reselect = None
         self.describe()
 
     def describe(self, event=None):
@@ -373,7 +383,13 @@ class App:
                   f'Keep the last {HISTORY_LIMIT} manual snapshots per file with states, fingerprints and time.')):
             return
         try:
-            save_baseline(self.source, self.services)
+            fresh = scan(self.source, self.english)
+            if fresh != self.services:
+                self.reload()
+                messagebox.showinfo('MCP PathLens', t('检查结果刚刚发生变化，请核对后重新保存。',
+                                                     'Results changed. Review the new scan before saving.'))
+                return
+            save_baseline(self.source, fresh)
         except (OSError, ConfigError):
             messagebox.showerror(t('保存失败', 'Save failed'), t('请检查基准文件及目录权限。', 'Check history and folder permissions.'))
             return
