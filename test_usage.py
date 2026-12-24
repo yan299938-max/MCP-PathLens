@@ -5,7 +5,7 @@ import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from usage import Usage, scan_usage, usage_csv
+from usage import Usage, project_key, scan_usage, usage_csv
 
 
 def counts(n):
@@ -89,3 +89,30 @@ class UsageTests(unittest.TestCase):
         data = scan_usage(self.home)
         self.assertEqual(data.files, 0)
         self.assertEqual(data.summarize(30, self.end)[0], Usage())
+
+    def test_project_and_session_splits(self):
+        first = dict(type='turn_context', payload=dict(model='a', cwd='D:/work/one'))
+        second = dict(type='turn_context', payload=dict(model='b', cwd='D:/other/one'))
+        self.log([first, event(self.before, counts(2), counts(2)), second,
+                  event(self.after, counts(3), counts(1))], session='private_id')
+        self.log([first, event(self.after, counts(4), counts(4))], filename='rollout-two.jsonl')
+        data = scan_usage(self.home)
+        key = project_key('d:/WORK/one/')
+        total, days, projects = data.summarize(365, self.end, group='project')
+        self.assertEqual(len(days), 365)
+        self.assertEqual([row.total for row in projects.values()], [60, 10])
+        self.assertEqual(total.total, 70)
+        _, _, sessions = data.summarize(365, self.end, group='session', project=key)
+        self.assertEqual(sessions['private_id'].total, 20)
+        self.assertEqual(data.summarize(1, self.end, 'a', project=key)[0].total, 40)
+        _, daily, models = data.summarize(365, self.end, project=key)
+        exported = usage_csv(daily, models)
+        self.assertNotIn('private_id', exported)
+        self.assertNotIn('work', exported)
+
+    def test_unknown_directory_and_model(self):
+        self.log([event(self.after, counts(1), None)])
+        data = scan_usage(self.home)
+        self.assertEqual(data.summarize(1, self.end, group='project')[2][''].total, 10)
+        self.assertEqual(data.summarize(1, self.end, project='')[0].total, 10)
+        self.assertEqual(data.summarize(1, self.end, project='missing')[0].total, 0)

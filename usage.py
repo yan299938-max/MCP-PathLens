@@ -3,6 +3,7 @@
 import csv
 import io
 import json
+import ntpath
 from collections import defaultdict
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
@@ -41,21 +42,36 @@ class Usage:
 @dataclass
 class LogData:
     buckets: dict = field(default_factory=lambda: defaultdict(Usage))
+    started: dict = field(default_factory=dict)
     skipped: int = 0
     duplicates: int = 0
     files: int = 0
     events: int = 0
 
-    def summarize(self, days, end, model=None):
+    def summarize(self, days, end, model=None, group='model', project=None):
         daily = {end - timedelta(days=i): Usage() for i in reversed(range(days))}
-        models = defaultdict(Usage)
+        groups = defaultdict(Usage)
         total = Usage()
-        for (day, name), counts in self.buckets.items():
-            if day in daily and (model is None or name == model):
-                daily[day].add(counts)
-                models[name].add(counts)
-                total.add(counts)
-        return total, daily, dict(sorted(models.items(), key=lambda item: -item[1].total))
+        for (day, name, directory, session), counts in self.buckets.items():
+            if day not in daily or (model is not None and model != name):
+                continue
+            if project is not None and project != directory:
+                continue
+            key = {'model': name, 'project': directory, 'session': session}[group]
+            daily[day].add(counts)
+            groups[key].add(counts)
+            total.add(counts)
+        return total, daily, dict(sorted(groups.items(), key=lambda item: -item[1].total))
+
+
+def project_key(value):
+    if not isinstance(value, str) or not value.strip() or not value.isprintable():
+        return ''
+    if value.startswith('/') and not value.startswith('//'):
+        return value.rstrip('/') or '/'
+    if value.startswith('\\\\?\\UNC\\'):
+        value = '\\\\' + value[8:]
+    return ntpath.normcase(ntpath.normpath(value.removeprefix('\\\\?\\')))
 
 
 def number(value):
@@ -106,6 +122,8 @@ def increment(current, previous, last):
 
 def read_rollout(path, result, seen):
     session = path.name
+    directory = ''
+    started = None
     model = ''
     previous = None
     with path.open('rb') as stream:
@@ -122,8 +140,14 @@ def read_rollout(path, result, seen):
                     identifier = payload.get('id') or payload.get('session_id')
                     if isinstance(identifier, str) and identifier:
                         session = identifier
+                    directory = project_key(payload.get('cwd'))
+                    try:
+                        started = datetime.fromisoformat(payload.get('timestamp')).astimezone()
+                    except (TypeError, ValueError, OSError, OverflowError):
+                        started = None
                     continue
                 if kind == 'turn_context':
+                    directory = project_key(payload.get('cwd')) or directory
                     name = payload.get('model')
                     model = name if isinstance(name, str) and name.isprintable() and len(name) <= 180 else ''
                     continue
@@ -160,7 +184,9 @@ def read_rollout(path, result, seen):
             if not change.total:
                 result.duplicates += 1
                 continue
-            result.buckets[day, model].add(change)
+            first = started or stamp.astimezone()
+            result.started[session] = min(first, result.started.get(session, first))
+            result.buckets[day, model, directory, session].add(change)
             result.events += 1
 
 
@@ -195,11 +221,18 @@ def usage_csv(daily, models):
 
 def demo_usage():
     result = LogData()
-    for i in range(30):
+    projects = ('PathLens', 'LabViewer', 'Notes', 'SignalKit', 'WebPortal')
+    for i in range(365):
         day = date.today() - timedelta(days=i)
+        if i > 6 and (i * 13) % 19 < 5:
+            continue
         for j, model in enumerate(('demo-coder', 'demo-flash', 'demo-reasoning')):
             inputs = (52 + (i * 37 + j * 13) % 91) * (3-j) * 1000
+            inputs = inputs * (1 + (i * 17 % 11)) // 5
             outputs = inputs // (8 + j)
             cached = inputs * (55 + (i * 11 + j * 3) % 39) // 100
-            result.buckets[day, model] = Usage(inputs + outputs, inputs, cached, outputs, outputs // 3)
+            session = f'demo-{i:03}-{j}'
+            result.started[session] = datetime.combine(day, datetime.min.time()).replace(hour=9 + j*3)
+            project = projects[(i + j) % len(projects)]
+            result.buckets[day, model, project, session] = Usage(inputs + outputs, inputs, cached, outputs, outputs // 3)
     return result

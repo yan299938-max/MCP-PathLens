@@ -18,9 +18,11 @@ A successful path check confirms filesystem availability only. The app reads one
 
 ## Token usage
 
-Open **Token usage** to scan Codex rollout files in the background. Use **Today**, **7 days** or **30 days** and the model picker. Hover over a bar for exact daily counts. **F5** rereads local files. **Offline demo** uses synthetic data, separate from the diagnostics demo.
+Open **Token usage** to scan Codex rollout files in the background. Choose today, 7, 30 or 365 days and a model. Hover for exact counts. Click a bar or heatmap cell to filter the summary and rankings to that day. Click it again to return to the period. **F5** rereads local files. **Offline demo** uses synthetic data.
 
-![Simulated weekly usage by model](usage-preview.png)
+Switch between **Models**, **Projects** and **Sessions**. Choose a project to see its sessions. A project is a working directory recorded in the turn or session metadata. Folder names appear locally, with short fingerprints for matching names. Session labels use the local start time (or first observed usage) and a short fingerprint. The rolling heatmap colors reflect quartiles of nonzero daily totals within the current scope. Empty days have no recorded usage.
+
+![Simulated annual usage and project rankings](usage-preview.png)
 
 The dashboard reads rollout JSONL files from sessions and archived_sessions under CODEX_HOME (default ~/.codex). Dates use the computer’s local timezone. It uses cumulative counter differences and per-call counters, ignoring repeated totals and duplicate event copies. Model attribution follows the latest turn context in each log. Partial logs, missing fields and copied sessions can affect coverage. Cached input is included in input, and reasoning tokens are included in output. The cache share is cached input divided by input. Missing cache information gives a dash. This is local usage, independent of plan limits or billing.
 
@@ -55,7 +57,9 @@ First text is time to the first nonblank content delta. Total time includes the 
 
 ### Token 用量
 
-侧边栏点击「Token 用量」开始后台读取本机日志。支持今天、近 7 天和近 30 天，按本机自然日统计，包含今天。右上角可筛选模型，鼠标移到柱形上查看当天输入和输出。按 F5 刷新。「离线示例」使用独立的模拟数据。
+侧边栏点击「Token 用量」开始后台读取本机日志。支持今天、近 7 天、近 30 天和最近 365 天，按本机自然日统计，包含今天。可按模型筛选，鼠标悬停查看每日明细。点击柱形或热力图日期可查看当天的统计卡片和排行，再点一次回到整个时段。按 F5 刷新。「离线示例」使用独立的模拟数据。
+
+点「项目」按日志中的工作目录查看排名，再点项目行查看相关会话。以当前轮次的工作目录为准，缺失时使用会话提供的目录。界面显示文件夹名，重名时附短指纹。会话显示本地开始时间（缺失时取首次记录时间）及短指纹。热力图按当前范围内有用量的日期分四档着色，灰格表示当天没有记录到用量。CSV 仅导出当前筛选的日期与模型汇总。
 
 数据来自 Codex 主目录下 sessions 和 archived_sessions 的 rollout 日志。优先核对会话累计差值与最近一次用量，跳过重复计数及同一事件的归档副本，按最近的 turn_context 归属模型。缺失或截断的日志可能影响覆盖范围。缓存输入已含在输入里，推理输出已含在输出里。缓存输入占比为缓存输入除以全部输入，信息不完整时显示 —。这些数据仅反映本机日志记录，无法据此换算订阅剩余额度或实际费用。
 

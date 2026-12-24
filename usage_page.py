@@ -1,14 +1,16 @@
 """Local usage dashboard. Scan only when the user opens this page or refreshes it."""
 
+import ntpath
 import queue
 import threading
 import tkinter as tk
-from datetime import date, datetime
+from collections import Counter
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from tkinter import filedialog, ttk
 
-from dashboard import clear, make_table, panel
-from pathlens import write_text
+from dashboard import bind_open, clear, make_table, panel
+from pathlens import digest, write_text
 from usage import demo_usage, scan_usage, usage_csv
 
 
@@ -17,6 +19,11 @@ class UsagePage:
         self.app = app
         self.t = app.tr
         self.days = 7
+        self.group = 'model'
+        self.project = None
+        self.focus_day = None
+        self.cells = {}
+        self.cell = 1
         self.model = None
         self.data = None
         self.busy = False
@@ -68,11 +75,12 @@ class UsagePage:
     def switch(self):
         self.demo = not self.demo
         self.model = None
-        self.render()
+        self.reset_scope()
         self.open()
 
     def select_days(self, days):
         self.days = days
+        self.focus_day = None
         self.render()
 
     def select_model(self, event):
@@ -99,7 +107,8 @@ class UsagePage:
         app.button(top, toggle, self.switch).pack(side='right')
         controls = tk.Frame(page, bg=c['bg'])
         controls.pack(fill='x', pady=(0, 12))
-        for n, title in [(1, t('今天', 'Today')), (7, t('近 7 天', '7 days')), (30, t('近 30 天', '30 days'))]:
+        for n, title in [(1, t('今天', 'Today')), (7, t('近 7 天', '7 days')), (30, t('近 30 天', '30 days')),
+                         (365, t('近一年', '365 days'))]:
             app.button(controls, title, lambda days=n: self.select_days(days), n == self.days).pack(side='left', padx=(0, 5))
         self.status = app.label(page, '', 9, 'muted')
         self.status.pack(side='bottom', fill='x', pady=(6, 0))
@@ -123,7 +132,9 @@ class UsagePage:
                 app.label(frame, t('读取 Codex 主目录下的 sessions 与 archived_sessions。',
                                    'Reads sessions and archived_sessions in your Codex home.'), 10, 'muted').pack()
             return
-        _, _, models = data.summarize(self.days, self.day)
+        if self.focus_day and (self.day - self.focus_day).days not in range(self.days):
+            self.focus_day = None
+        _, _, models = data.summarize(self.days, self.day, project=self.project)
         self.names = [None, *models]
         if self.model not in self.names:
             self.model = None
@@ -133,7 +144,9 @@ class UsagePage:
         picker.current(self.names.index(self.model))
         picker.bind('<<ComboboxSelected>>', self.select_model)
         app.label(controls, t('模型', 'Model'), 10, 'muted').pack(side='right', padx=10)
-        totals, self.daily, self.models = data.summarize(self.days, self.day, self.model)
+        _, self.daily, _ = data.summarize(self.days, self.day, self.model, project=self.project)
+        span, end = (1, self.focus_day) if self.focus_day else (self.days, self.day)
+        totals, self.export_days, self.models = data.summarize(span, end, self.model, project=self.project)
         if self.models and not self.demo and not self.busy:
             self.export.configure(state='normal')
         stats = tk.Frame(page, bg=c['bg'])
@@ -152,13 +165,17 @@ class UsagePage:
         body = tk.Frame(page, bg=c['bg'])
         body.pack(fill='both', expand=True)
         body.columnconfigure(0, weight=1)
-        body.rowconfigure(0, weight=55, uniform='usage')
-        body.rowconfigure(1, weight=45, uniform='usage')
+        chart_weight = 46 if self.days == 365 else 51
+        body.rowconfigure(0, weight=chart_weight, uniform='usage')
+        body.rowconfigure(1, weight=100-chart_weight, uniform='usage')
         graph = panel(app, body)
         graph.grid(row=0, column=0, sticky='nsew', pady=(0, 10))
         heading = tk.Frame(graph, bg=c['card'])
         heading.pack(fill='x', padx=16, pady=(9, 0))
-        app.label(heading, t('每日总用量', 'Daily tokens'), 11, bold=True).pack(side='left')
+        title = t('年度热力图', 'Activity') if self.days == 365 else t('每日总用量', 'Daily tokens')
+        if self.focus_day:
+            title += '  ·  ' + self.focus_day.isoformat()
+        app.label(heading, title, 11, bold=True).pack(side='left')
         self.readout = app.label(heading, '', 9, 'muted')
         self.readout.pack(side='right')
         self.summary = t(f'缓存输入 {totals.cached:,}   ·   推理输出 {totals.reasoning:,}',
@@ -173,24 +190,126 @@ class UsagePage:
         self.chart.bind('<Configure>', self.draw)
         self.chart.bind('<Motion>', self.hover)
         self.chart.bind('<Leave>', lambda _: self.readout.configure(text=self.summary))
+        self.chart.bind('<Button-1>', self.pick_day)
+        self.chart.configure(cursor='hand2')
         bottom = panel(app, body)
         bottom.grid(row=1, column=0, sticky='nsew')
-        columns = [('model', t('模型', 'Model'), 220), ('total', t('总用量', 'Tokens'), 122),
-                   ('share', t('占比', 'Share'), 82), ('input', t('输入', 'Input'), 114),
-                   ('output', t('输出', 'Output'), 103), ('cache', t('缓存输入占比', 'Cached %'), 116)]
+        tabs = tk.Frame(bottom, bg=c['card'])
+        tabs.pack(fill='x', padx=16, pady=(6, 0))
+        groups = {'model': t('模型', 'Models'), 'project': t('项目', 'Projects'), 'session': t('会话', 'Sessions')}
+        for key, label in groups.items():
+            button = app.button(tabs, label, lambda group=key: self.select_group(group), self.group == key)
+            button.configure(pady=3)
+            button.pack(side='left', padx=(0, 6))
+        if self.project is not None or self.focus_day:
+            reset = app.button(tabs, t('清除筛选', 'Reset'), self.reset_scope)
+            reset.configure(pady=3)
+            reset.pack(side='right')
+        if self.project is not None:
+            label = self.project_label(self.project)
+            app.label(tabs, label[:25], 9, 'muted').pack(side='left', padx=6)
+        elif self.group == 'project':
+            app.label(tabs, t('点击项目查看会话', 'Select a project to see sessions'), 9, 'muted').pack(side='left', padx=6)
+        columns = [('name', groups[self.group], 230), ('total', t('总用量', 'Tokens'), 118),
+                   ('share', t('占比', 'Share'), 72), ('input', t('输入', 'Input'), 113),
+                   ('output', t('输出', 'Output'), 98), ('cache', t('缓存输入占比', 'Cached %'), 115)]
+        self.table = make_table(app, bottom, columns)
         if not self.models:
-            app.label(bottom, t('所选日期内没有用量记录。', 'No usage for the selected dates.'), 11, 'muted').pack(pady=25)
+            self.table.insert('', 'end', values=(t('所选日期内没有用量记录。', 'No usage for these dates.'),))
             return
-        table = make_table(app, bottom, columns)
-        table.configure(cursor='arrow')
-        for name, row in self.models.items():
+        self.table.configure(cursor='hand2' if self.group == 'project' else 'arrow')
+        _, _, groups = data.summarize(span, end, self.model, self.group, self.project)
+        self.group_keys = list(groups)
+        labels = [self.project_label(name) for name in groups] if self.group == 'project' else []
+        frequencies = Counter(labels)
+        for i, (name, row) in enumerate(groups.items()):
+            if self.group == 'session':
+                label = data.started[name].strftime('%m/%d %H:%M') + '  ·  ' + digest(name)[:7]
+            elif self.group == 'project':
+                label = labels[i]
+                if frequencies[label] > 1:
+                    label += ' · ' + digest(name)[:6]
+            else:
+                label = name or t('未知模型', 'Unknown')
             rate = '—' if row.cache_rate is None else f'{row.cache_rate:.1%}'
-            table.insert('', 'end', values=('  ' + (name or t('未知模型', 'Unknown')), f'{row.total:,}',
-                         f'{row.total / totals.total:.1%}', f'{row.inputs:,}', f'{row.outputs:,}', rate))
+            self.table.insert('', 'end', iid=str(i), values=('  ' + label, f'{row.total:,}',
+                              f'{row.total / totals.total:.1%}', f'{row.inputs:,}', f'{row.outputs:,}', rate))
+        if self.group == 'project':
+            bind_open(self.table, self.open_project)
+
+    def project_label(self, directory):
+        return ntpath.basename(directory) or directory or self.t('未知项目', 'Unknown project')
+
+    def select_group(self, group):
+        if group == 'project':
+            self.project = None
+        self.group = group
+        self.render()
+
+    def open_project(self, index):
+        self.project = self.group_keys[index]
+        self.select_group('session')
+
+    def reset_scope(self):
+        self.project = None
+        self.focus_day = None
+        self.render()
+
+    def pick_day(self, event):
+        day = self.hit_day(event)
+        if day is not None:
+            self.focus_day = None if day == self.focus_day else day
+            self.render()
+
+    def hit_day(self, event):
+        if self.days == 365:
+            return self.cells.get((int((event.x - 36) // self.cell), int((event.y - 23) // self.cell)))
+        index = int((event.x-60) // self.step)
+        if 0 <= index < len(self.daily):
+            return list(self.daily)[index]
+        return None
+
+    def draw_year(self, event):
+        c, canvas = self.app.colors, self.chart
+        start = next(iter(self.daily))
+        origin = start - timedelta(days=start.weekday())
+        width = (event.width - 45) / 53
+        self.cell = size = max(3, min(width, (event.height - 47) / 7))
+        self.cells = {}
+        palette = [c['soft'], '#bceada', '#70d4b1', '#21ab89', '#006b58']
+        if self.app.dark:
+            palette = [c['soft'], '#15514f', '#13786a', '#18b48f', '#72efc1']
+        active = sorted(row.total for row in self.daily.values() if row.total)
+        thresholds = [active[int(len(active)*p)] for p in (.25, .5, .75)] if active else []
+        for i, label in enumerate(self.t(('一', '四', '日'), ('M', 'T', 'S'))):
+            canvas.create_text(16, 23+(3*i+.5)*size, text=label, fill=c['muted'], font=('Microsoft YaHei UI', 8))
+        legend_y = event.height - 10
+        canvas.create_text(36, legend_y, anchor='w', fill=c['muted'], font=('Microsoft YaHei UI', 9),
+                           text=self.t(f'有记录的天数 {len(active)}   ·   点击日期查看当天明细',
+                                       f'{len(active)} active days   ·   Select a day to inspect usage'))
+        legend_x = event.width - 120
+        for i, color in enumerate(palette):
+            x = legend_x + i * 15
+            canvas.create_rectangle(x, legend_y-6, x+12, legend_y+6, fill=color, outline='')
+        for x, title in [(legend_x-24, self.t('少', 'Less')), (legend_x+97, self.t('多', 'More'))]:
+            canvas.create_text(x, legend_y, text=title, fill=c['muted'], font=('Microsoft YaHei UI', 9))
+        for day, row in self.daily.items():
+            col, weekday = divmod((day-origin).days, 7)
+            self.cells[col, weekday] = day
+            x, y = 36+col*size, 23+weekday*size
+            if day.day == 1 and col < 52:
+                canvas.create_text(x, 10, text=self.t(f'{day.month}月', day.strftime('%b')),
+                                   fill=c['muted'], anchor='w', font=('Microsoft YaHei UI', 8))
+            level = 1 + sum(row.total > limit for limit in thresholds) if row.total else 0
+            canvas.create_rectangle(x, y, x+size-2, y+size-2, fill=palette[level],
+                                    outline=c['ink'] if day == self.focus_day else '', width=2)
 
     def draw(self, event):
         canvas, c = self.chart, self.app.colors
         canvas.delete('all')
+        if self.days == 365:
+            self.draw_year(event)
+            return
         largest = max(row.total for row in self.daily.values()) or 1
         height = max(1, event.height - 36)
         step = max(1, (event.width - 75) / self.days)
@@ -206,14 +325,13 @@ class UsagePage:
             x = 60 + step * (i + .5)
             if row.total:
                 canvas.create_rectangle(x-half, height+9, x+half, height+9-max(2, height*row.total/largest),
-                                        fill='#21b699' if self.app.dark else '#0a947f', outline='')
+                                        fill=c['change'] if day == self.focus_day else '#0a947f', outline='')
             if self.days <= 7 or i % 5 == 0 or i == self.days-1:
                 canvas.create_text(x, height+24, text=day.strftime('%m/%d'), fill=c['muted'], font=('Segoe UI', 9))
 
     def hover(self, event):
-        index = int((event.x-60) // self.step)
-        if 0 <= index < self.days:
-            day = list(self.daily)[index]
+        day = self.hit_day(event)
+        if day is not None:
             row = self.daily[day]
             self.readout.configure(text=f'{day}    {row.total:,} Token   ·   ' + self.t(
                 f'输入 {row.inputs:,}   输出 {row.outputs:,}', f'Input {row.inputs:,}   Output {row.outputs:,}'))
@@ -227,7 +345,7 @@ class UsagePage:
             try:
                 if Path(filename).suffix.lower() != '.csv':
                     raise ValueError
-                write_text(Path(filename), usage_csv(self.daily, self.models))
+                write_text(Path(filename), usage_csv(self.export_days, self.models))
                 self.status.configure(text=self.t('已导出按日期、按模型两组汇总数据。', 'Exported daily and model summaries.'))
             except (OSError, ValueError):
                 self.status.configure(text=self.t('请选择可写入的 CSV 文件。', 'Choose a writable CSV file.'))
