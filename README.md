@@ -1,10 +1,19 @@
 # MCP PathLens
 
-A read-only Windows desktop app that checks local MCP paths in a Codex TOML file. Save a working baseline, rescan after an update, and see which executable, working directory or entry script disappeared. Switch between English and Simplified Chinese or light and dark mode from the sidebar. PathLens remembers these preferences locally.
+[![tests](https://github.com/yan299938-max/MCP-PathLens/actions/workflows/tests.yml/badge.svg)](https://github.com/yan299938-max/MCP-PathLens/actions/workflows/tests.yml)
+[![Latest release](https://img.shields.io/github/v/release/yan299938-max/MCP-PathLens?include_prereleases&sort=semver)](https://github.com/yan299938-max/MCP-PathLens/releases)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![Platform: Windows](https://img.shields.io/badge/platform-Windows-blue.svg)](#build-on-windows)
 
-[中文使用说明](#中文使用说明) · [Build on Windows](#build-on-windows) · [Codex MCP documentation](https://developers.openai.com/codex/mcp/)
+A local-first Windows toolkit for tracking AI coding usage, estimating token costs, benchmarking LLM APIs and diagnosing MCP environments. It reads Codex, Claude Code, Gemini CLI and OpenCode logs on your machine to chart token usage, estimate costs from your own price cards and build a shareable annual report. A separate diagnostics view checks Codex MCP paths against saved baselines. The app runs offline, keeps data on the local machine and does not upload usage.
+
+[Download](#download) · [中文使用说明](#中文使用说明) · [Build on Windows](#build-on-windows) · [Codex MCP documentation](https://developers.openai.com/codex/mcp/)
 
 ![MCP PathLens showing a simulated missing executable after an update](preview.png)
+
+## Download
+
+Grab the latest Windows build from the [Releases page](https://github.com/yan299938-max/MCP-PathLens/releases/latest). Download `MCP-PathLens-v0.9.0-windows-x64.zip`, unzip it and run `MCP-PathLens.exe`. The executable is self-contained and needs no installer.
 
 ## Quick start
 
@@ -128,6 +137,14 @@ python -m venv .venv
 ```
 
 The script runs the tests and creates `dist/MCP-PathLens.exe`. To run only the tests, use `python -m unittest discover -v`.
+
+## Current limitations
+
+- Configuration diagnostics currently target Codex TOML only. Claude Code, Gemini CLI and OpenCode are supported for usage analytics.
+- Gemini CLI parsing passes fixture tests but still needs more real-world log samples to cover every schema.
+- Cost figures are estimates from unit prices you enter. They exclude subscription tiers and other charges.
+- Usage reflects what is present in local logs, which may be truncated or incomplete, and does not map to plan quotas or actual billing.
+- The app is built and tested for Windows. Other platforms can run the source with Python and Tk but are untested.
 
 ## License
 

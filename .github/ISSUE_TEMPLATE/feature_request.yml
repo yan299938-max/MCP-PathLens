@@ -1,0 +1,48 @@
+name: Feature request
+description: Suggest an idea or improvement for MCP PathLens
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the suggestion. Describe the problem you want to solve so the
+        proposal can be evaluated against the project's local-first, read-only
+        approach.
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or use case
+      description: What are you trying to do, and what gets in the way today?
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+    validations:
+      required: true
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Codex MCP diagnostics
+        - Token usage
+        - Cost estimation
+        - Usage report
+        - API benchmark
+        - UI / theme / language
+        - Other
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+    validations:
+      required: false

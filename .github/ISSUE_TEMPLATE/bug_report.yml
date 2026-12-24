@@ -1,0 +1,82 @@
+name: Bug report
+description: Report a problem with MCP PathLens
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a bug. Do not paste raw configuration files, API
+        keys, tokens, chat transcripts or personal log excerpts. The app's
+        redacted report omits raw paths and keys.
+
+  - type: input
+    id: version
+    attributes:
+      label: MCP PathLens version
+      placeholder: "e.g. 0.9.0"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Codex MCP diagnostics
+        - Token usage
+        - Cost estimation
+        - Usage report
+        - API benchmark
+        - UI / theme / language
+        - Build or packaging
+        - Other
+    validations:
+      required: true
+
+  - type: dropdown
+    id: client
+    attributes:
+      label: Client involved (for usage problems)
+      options:
+        - Not applicable
+        - Codex
+        - Claude Code
+        - Gemini CLI
+        - OpenCode
+        - All clients
+    validations:
+      required: false
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open ...
+        2. Select ...
+        3. See ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior
+    validations:
+      required: true
+
+  - type: textarea
+    id: extra
+    attributes:
+      label: Additional context
+      description: Screenshots with simulated data, redacted reports or error messages.
+    validations:
+      required: false
