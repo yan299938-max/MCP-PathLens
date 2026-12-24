@@ -5,7 +5,7 @@ from pathlib import Path
 
 from PIL import Image
 
-from usage import LogData, Usage
+from usage import LogData, Usage, demo_usage
 from usage_report import periods, render_report, save_png, summarize_report
 
 
@@ -24,6 +24,7 @@ class ReportTests(unittest.TestCase):
         year = summarize_report(self.data, prior)
         self.assertEqual(len(year.daily), 366)
         self.assertEqual(year.peak, date(2024, 2, 29))
+        self.assertEqual(year.activity.streak, 1)
         self.assertEqual(year.total.total, 12)
         summary = summarize_report(self.data, rolling)
         self.assertEqual(len(summary.daily), 365)
@@ -32,6 +33,17 @@ class ReportTests(unittest.TestCase):
         self.assertEqual(summarize_report(self.data, current, 'beta', '/b').total.total, 80)
         self.assertEqual(summarize_report(self.data, filtered, 'beta', '/b').total.total, 30)
         self.assertIsNone(summarize_report(self.data, filtered, 'alpha', '/b'))
+
+    def test_rhythm_matches_filters_without_model_names(self):
+        data = demo_usage()
+        selected = periods(data, date.today(), 7, None, False)[-1]
+        report = summarize_report(data, selected, 'demo-flash')
+        self.assertEqual(report.total.total, sum(report.activity.periods))
+        self.assertEqual(report.activity.streak, 7)
+        image = render_report(report, english=True, rhythm=True)
+        report.models = [('private_model', 12)]
+        self.assertEqual(image.tobytes(), render_report(report, english=True, rhythm=True).tobytes())
+        self.assertEqual(image.size, (1080, 1440))
 
     def test_anonymized_pixels_and_atomic_write(self):
         summary = summarize_report(self.data, self.choices[0])

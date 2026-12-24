@@ -42,11 +42,35 @@ class Usage:
 @dataclass
 class LogData:
     buckets: dict = field(default_factory=lambda: defaultdict(Usage))
+    hourly: dict = field(default_factory=lambda: defaultdict(int))
     started: dict = field(default_factory=dict)
     skipped: int = 0
     duplicates: int = 0
     files: int = 0
     events: int = 0
+
+    def record(self, local_time, model, directory, session, change):
+        day = local_time.date()
+        self.buckets[day, model, directory, session].add(change)
+        self.hourly[day, model, directory, local_time.hour] += change.total
+        self.events += 1
+
+    def activity(self, daily, model=None, project=None):
+        hours = [0] * 24
+        nights = set()
+        for (day, name, directory, hour), count in self.hourly.items():
+            if day not in daily or (model is not None and name != model):
+                continue
+            if project is not None and directory != project:
+                continue
+            hours[hour] += count
+            if hour < 6 and count:
+                nights.add(day)
+        longest = run = 0
+        for counts in daily.values():
+            run = run + 1 if counts.total else 0
+            longest = max(longest, run)
+        return Activity(tuple(hours), longest, len(nights))
 
     def summarize(self, days, end, model=None, group='model', project=None):
         daily = {end - timedelta(days=i): Usage() for i in reversed(range(days))}
@@ -62,6 +86,21 @@ class LogData:
             groups[key].add(counts)
             total.add(counts)
         return total, daily, dict(sorted(groups.items(), key=lambda item: -item[1].total))
+
+
+@dataclass(frozen=True)
+class Activity:
+    hours: tuple[int, ...]
+    streak: int
+    nights: int
+
+    @property
+    def peak(self):
+        return self.hours.index(max(self.hours)) if any(self.hours) else None
+
+    @property
+    def periods(self):
+        return [sum(self.hours[start:start+6]) for start in range(0, 24, 6)]
 
 
 def project_key(value):
@@ -159,7 +198,7 @@ def read_rollout(path, result, seen):
                 if not isinstance(info, dict):
                     raise ValueError
                 stamp = datetime.fromisoformat(event['timestamp'])
-                day = stamp.astimezone().date()
+                local_time = stamp.astimezone()
                 current = counters(info.get('total_token_usage'))
                 last = counters(info.get('last_token_usage'))
             except (KeyError, TypeError, ValueError, OverflowError, OSError, RecursionError):
@@ -184,10 +223,9 @@ def read_rollout(path, result, seen):
             if not change.total:
                 result.duplicates += 1
                 continue
-            first = started or stamp.astimezone()
+            first = started or local_time
             result.started[session] = min(first, result.started.get(session, first))
-            result.buckets[day, model, directory, session].add(change)
-            result.events += 1
+            result.record(local_time, model, directory, session, change)
 
 
 def scan_usage(home=None):
@@ -232,7 +270,9 @@ def demo_usage():
             outputs = inputs // (8 + j)
             cached = inputs * (55 + (i * 11 + j * 3) % 39) // 100
             session = f'demo-{i:03}-{j}'
-            result.started[session] = datetime.combine(day, datetime.min.time()).replace(hour=9 + j*3)
+            hour = (i * 7 + j * 5 + 9) % 24
+            result.started[session] = datetime.combine(day, datetime.min.time()).replace(hour=hour)
             project = projects[(i + j) % len(projects)]
-            result.buckets[day, model, project, session] = Usage(inputs + outputs, inputs, cached, outputs, outputs // 3)
+            result.record(result.started[session], model, project, session,
+                          Usage(inputs + outputs, inputs, cached, outputs, outputs // 3))
     return result

@@ -51,6 +51,27 @@ class UsageTests(unittest.TestCase):
         self.assertEqual(list(models), ['b', 'a'])
         self.assertEqual(data.summarize(1, self.end)[0].total, 30)
         self.assertEqual(data.summarize(7, self.end, 'a')[0].total, 20)
+        activity = data.activity(daily)
+        self.assertEqual(activity.hours[23], 20)
+        self.assertEqual(activity.hours[0], 30)
+        self.assertEqual((activity.streak, activity.nights, activity.peak), (2, 1, 0))
+        self.assertEqual(sum(activity.hours), total.total)
+
+    def test_activity_boundaries_and_filters(self):
+        records = []
+        for i, hour in enumerate([0, 5, 6, 12, 18, 23]):
+            cwd = '/a' if i < 3 else '/b'
+            records.append(dict(type='turn_context', payload=dict(model=str(i % 2), cwd=cwd)))
+            records.append(event(self.after.replace(hour=hour), counts(i+1), counts(1)))
+        self.log(records)
+        data = scan_usage(self.home)
+        _, daily, _ = data.summarize(1, self.end)
+        activity = data.activity(daily)
+        self.assertEqual(activity.periods, [20, 10, 10, 20])
+        self.assertEqual(activity.nights, 1)
+        self.assertEqual(data.activity(daily, '0', '/a').periods, [10, 10, 0, 0])
+        self.assertEqual(data.activity(daily, project='/b').nights, 0)
+        self.assertIsNone(data.activity({}).peak)
 
     def test_partial_and_reset(self):
         self.log([event(self.before, counts(100), counts(2)),

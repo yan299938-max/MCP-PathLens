@@ -32,7 +32,9 @@ CSV export includes separate daily and model summaries for the selection. Use on
 
 Open **Token usage → Report** and choose a calendar year, the last 365 days or the current filters. The current year ends today. Calendar years and rolling reports include all projects and models. Only **Current filters** uses the dashboard's selected day, project and model. Review the top three models by token volume, toggle **Hide model names** if desired, then save a 1080 × 1440 PNG locally. The poster summarizes available logs and excludes folder paths, session IDs and chat text.
 
-![Annual report preview with simulated data](report-preview.png)
+Switch the chart to **By hour** to see token totals in 24 local hours across your selection. Hover over a bar for the exact count. **Report → Activity by hour** shows the busiest hour, the longest streak of consecutive local dates with usage and the number of dates with usage from midnight up to 06:00. This layout omits model names and opens with **Current filters** from the hourly chart. Event times include background activity and cannot measure personal screen time. In a tie, the earliest hour is displayed.
+
+![Activity report preview with simulated data](report-preview.png)
 
 ## API benchmark
 
@@ -72,6 +74,10 @@ First text is time to the first nonblank content delta. Total time includes the 
 CSV 导出包含日期和模型两组汇总，分析时只选一组，避免重复加总。导出包含模型名与统计值，省略会话 ID、路径、提问和回复内容。
 
 ### 使用报告
+
+点击「按小时」查看所选范围内的 24 小时用量分布，悬停查看具体数值。从这里打开「使用报告」默认选择「使用节奏」和「当前筛选」。也可以在预览中切换「用量总览」与「使用节奏」。
+
+「使用节奏」按本机用量事件时间统计，隐藏模型名。最长连续天数只计算所选范围内连续有用量的自然日。凌晨记录按 00:00 至 06:00（不含 06:00）去重计日。峰值小时按各日期相同小时的用量相加比较，并列时显示较早的小时。后台任务也会产生记录，无法据此推算个人在线时长。
 
 在「Token 用量 → 使用报告」选择自然年、最近 365 天或当前筛选。今年统计到今天。自然年和最近 365 天汇总全部项目及模型，「当前筛选」沿用用量页选中的日期、项目和模型。报告按 Token 总量展示前三个模型，工作目录按路径去重。统计仅覆盖本机现有日志，底部标注有用量记录的首末日期。
 

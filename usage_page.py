@@ -20,6 +20,7 @@ class UsagePage:
         self.app = app
         self.t = app.tr
         self.days = 7
+        self.by_hour = False
         self.group = 'model'
         self.project = None
         self.focus_day = None
@@ -86,6 +87,10 @@ class UsagePage:
 
     def select_model(self, event):
         self.model = self.names[event.widget.current()]
+        self.render()
+
+    def toggle_hours(self):
+        self.by_hour = not self.by_hour
         self.render()
 
     def render(self):
@@ -178,9 +183,15 @@ class UsagePage:
         heading = tk.Frame(graph, bg=c['card'])
         heading.pack(fill='x', padx=16, pady=(9, 0))
         title = t('年度热力图', 'Activity') if self.days == 365 else t('每日总用量', 'Daily tokens')
+        if self.by_hour:
+            title = t('小时分布', 'Hourly tokens')
+            self.activity = data.activity(self.export_days, self.model, self.project)
         if self.focus_day:
             title += '  ·  ' + self.focus_day.isoformat()
         app.label(heading, title, 11, bold=True).pack(side='left')
+        toggle = app.button(heading, t('按日期', 'By date') if self.by_hour else t('按小时', 'By hour'), self.toggle_hours)
+        toggle.configure(pady=2, padx=9)
+        toggle.pack(side='left', padx=10)
         self.readout = app.label(heading, '', 9, 'muted')
         self.readout.pack(side='right')
         self.summary = t(f'缓存输入 {totals.cached:,}   ·   推理输出 {totals.reasoning:,}',
@@ -189,14 +200,19 @@ class UsagePage:
             self.summary = t('缓存明细不完整', 'Incomplete cache data')
         if totals.unclassified:
             self.summary += t(f'   ·   未分类 {totals.unclassified:,}', f'   ·   Unclassified {totals.unclassified:,}')
+        if self.by_hour:
+            a = self.activity
+            self.summary = t(f'最长连续 {a.streak} 天   ·   凌晨 0–6 时有记录 {a.nights} 天',
+                             f'Longest streak: {a.streak} days   ·   00–06 activity: {a.nights} days')
         self.readout.configure(text=self.summary)
         self.chart = tk.Canvas(graph, width=1, height=1, bg=c['card'], highlightthickness=0)
         self.chart.pack(fill='both', expand=True, padx=14, pady=(5, 7))
         self.chart.bind('<Configure>', self.draw)
         self.chart.bind('<Motion>', self.hover)
         self.chart.bind('<Leave>', lambda _: self.readout.configure(text=self.summary))
-        self.chart.bind('<Button-1>', self.pick_day)
-        self.chart.configure(cursor='hand2')
+        if not self.by_hour:
+            self.chart.bind('<Button-1>', self.pick_day)
+            self.chart.configure(cursor='hand2')
         bottom = panel(app, body)
         bottom.grid(row=1, column=0, sticky='nsew')
         tabs = tk.Frame(bottom, bg=c['card'])
@@ -312,12 +328,13 @@ class UsagePage:
     def draw(self, event):
         canvas, c = self.chart, self.app.colors
         canvas.delete('all')
-        if self.days == 365:
+        if self.days == 365 and not self.by_hour:
             self.draw_year(event)
             return
-        largest = max(row.total for row in self.daily.values()) or 1
+        values = self.activity.hours if self.by_hour else [row.total for row in self.daily.values()]
+        largest = max(values) or 1
         height = max(1, event.height - 36)
-        step = max(1, (event.width - 75) / self.days)
+        step = max(1, (event.width - 75) / len(values))
         self.step = step
         for i in range(3):
             y = 9 + height * i / 2
@@ -326,15 +343,29 @@ class UsagePage:
             canvas.create_text(52, y, text=text, fill=c['muted'], anchor='e', font=('Segoe UI', 9))
             canvas.create_line(60, y, event.width-6, y, fill=c['line'])
         half = min(step * .32, 38)
-        for i, (day, row) in enumerate(self.daily.items()):
+        days = list(self.daily)
+        for i, value in enumerate(values):
             x = 60 + step * (i + .5)
-            if row.total:
-                canvas.create_rectangle(x-half, height+9, x+half, height+9-max(2, height*row.total/largest),
-                                        fill=c['change'] if day == self.focus_day else '#0a947f', outline='')
-            if self.days <= 7 or i % 5 == 0 or i == self.days-1:
-                canvas.create_text(x, height+24, text=day.strftime('%m/%d'), fill=c['muted'], font=('Segoe UI', 9))
+            if self.by_hour:
+                color = ('#9073df', '#0a947f', '#db9233', '#de7369')[i // 6]
+                label = f'{i:02}:00' if i % 3 == 0 else ''
+            else:
+                color = c['change'] if days[i] == self.focus_day else '#0a947f'
+                label = days[i].strftime('%m/%d') if self.days <= 7 or i % 5 == 0 or i == self.days-1 else ''
+            if value:
+                canvas.create_rectangle(x-half, height+9, x+half, height+9-max(2, height*value/largest),
+                                        fill=color, outline='')
+            if label:
+                canvas.create_text(x, height+24, text=label, fill=c['muted'], font=('Segoe UI', 9))
 
     def hover(self, event):
+        if self.by_hour:
+            hour = int((event.x-60) // self.step)
+            text = self.summary
+            if 0 <= hour < 24:
+                text = f'{hour:02}:00–{hour+1:02}:00    {self.activity.hours[hour]:,} Token'
+            self.readout.configure(text=text)
+            return
         day = self.hit_day(event)
         if day is not None:
             row = self.daily[day]
