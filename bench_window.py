@@ -1,4 +1,4 @@
-"""Optional benchmark window. All network operations run off the Tk thread."""
+"""Embedded benchmark page. All network operations run off the Tk thread."""
 
 import queue
 import sqlite3
@@ -9,21 +9,15 @@ from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
 from benchmark import BenchError, Result, csv_report, history, list_models, normalize_url, run_batch, valid_model
+from dashboard import attach_scrollbar
 from pathlens import write_text
 
 
-class BenchWindow:
+class BenchPage:
     def __init__(self, app):
         self.app = app
-        self.t = t = app.tr
-        c = app.colors
-        self.window = w = tk.Toplevel(app.root, bg=c['bg'])
-        w.title('MCP PathLens  ·  ' + t('API 测速', 'API benchmark'))
-        w.transient(app.root)
-        w.grab_set()
-        w.protocol('WM_DELETE_WINDOW', self.close)
-        w.geometry(f'{min(round(980*app.scale),w.winfo_screenwidth()-40)}x{min(round(700*app.scale),w.winfo_screenheight()-90)}')
-        w.minsize(810, 550)
+        self.t = app.tr
+        self.window = w = app.root
         self.stop = threading.Event()
         self.messages = queue.Queue()
         self.rows = []
@@ -37,16 +31,23 @@ class BenchWindow:
         self.modern = tk.BooleanVar(w, False)
         self.rounds = tk.StringVar(w, '1')
         self.options = tk.StringVar(w)
-        top = tk.Frame(w, bg=c['card'], padx=22, pady=14)
+        self.address.trace_add('write', self.address_changed)
+        self.model_ids = ()
+
+    def mount(self, w):
+        app = self.app
+        c = app.colors
+        t = self.t
+        top = tk.Frame(w, bg=c['bg'], padx=24, pady=18)
         top.pack(fill='x')
-        app.label(top, t('API 测速', 'API benchmark'), 15, bold=True).pack(side='left')
+        app.label(top, t('API 测速', 'API benchmark'), 18, bold=True).pack(side='left')
         app.label(top, 'OpenAI Chat Completions  /  SSE', 10, 'muted').pack(side='left', padx=16)
-        self.archive = app.button(top, t('本地址历史', 'Endpoint history'), self.load_history)
+        self.archive = app.button(top, t('测速历史', 'Endpoint history'), self.load_history)
         self.archive.pack(side='right')
         self.example = app.button(top, t('离线示例', 'Offline demo'), self.demo)
         self.example.pack(side='right', padx=10)
         form = tk.Frame(w, bg=c['card'], padx=22, pady=12)
-        form.pack(fill='x', padx=20, pady=(14, 0))
+        form.pack(fill='x', padx=20, pady=(0, 0))
         form.columnconfigure(1, weight=1)
         form.columnconfigure(3, weight=1)
         self.inputs = []
@@ -60,7 +61,7 @@ class BenchWindow:
             self.inputs.append(entry)
             return entry
 
-        field(0, 0, t('接口地址', 'Base URL'), self.address).focus_set()
+        self.url_input = field(0, 0, t('接口地址', 'Base URL'), self.address)
         field(0, 2, 'API Key', self.key, True)
         field(1, 0, t('模型 ID', 'Model IDs'), self.models)
         app.label(form, t('添加模型', 'Add model'), 10, 'muted').grid(row=1, column=2, sticky='w', padx=(0, 8))
@@ -69,10 +70,10 @@ class BenchWindow:
         self.choices.bind('<<ComboboxSelected>>', self.add_model)
         self.fetch = app.button(form, t('获取模型', 'Fetch models'), lambda: self.start(True))
         self.fetch.grid(row=0, column=4, rowspan=2)
-        app.label(form, t('地址填到 /v1 或服务商指定的前缀。多个模型用逗号分隔。密钥仅用于本窗口。',
+        app.label(form, t('地址包含 /v1 或服务商指定前缀。多个模型用逗号分隔。切换页面保留密钥，退出程序时清除。',
                           'Enter the base URL including /v1 if required. Separate model IDs with commas. Key stays in memory.'),
                   9, 'muted').grid(row=2, column=0, columnspan=5, sticky='w', pady=(3, 0))
-        self.address.trace_add('write', self.address_changed)
+        self.choices.configure(values=self.model_ids)
         controls = tk.Frame(w, bg=c['bg'])
         controls.pack(fill='x', padx=20, pady=12)
         app.label(controls, t('每个模型测试次数', 'Runs per model')).pack(side='left')
@@ -118,20 +119,28 @@ class BenchWindow:
         for name, title, width in columns:
             self.table.heading(name, text=title)
             self.table.column(name, width=width, minwidth=70, anchor='w' if name in ('model', 'bar') else 'center')
-        scrollbar = ttk.Scrollbar(panel, command=self.table.yview)
-        scrollbar.pack(side='right', fill='y')
-        self.table.configure(yscrollcommand=scrollbar.set)
         self.table.pack(fill='both', expand=True)
+        attach_scrollbar(self.table)
         self.table.tag_configure('error', foreground=c['error'])
         self.table.tag_configure('ok', foreground=c['ok'])
         self.table.bind('<<TreeviewSelect>>', self.describe)
         self.status.configure(text=t('填写接口地址和模型 ID，或先获取模型再从下拉框添加。',
                                      'Enter a base URL and model IDs, or fetch models and add them from the list.'))
-        self.describe()
-        self.busy(False)
+        if self.rows and not self.endpoint:
+            self.demo()
+        elif self.rows:
+            self.draw()
+            self.status.configure(text=t('已保存的测速记录' if self.saved else '本次测速结果',
+                                         'Saved measurements' if self.saved else 'Current results'))
+        else:
+            self.describe()
+        if self.running:
+            self.status.configure(text=t('请求进行中…', 'Request in progress…'))
+        self.busy(self.running)
 
     def address_changed(self, *_):
         self.options.set('')
+        self.model_ids = ()
         self.choices.configure(values=())
         if self.key.get():
             self.key.set('')
@@ -142,7 +151,6 @@ class BenchWindow:
     def close(self):
         self.stop.set()
         self.key.set('')
-        self.window.destroy()
 
     def cancel_run(self):
         self.stop.set()
@@ -161,6 +169,7 @@ class BenchWindow:
 
     def busy(self, active):
         self.running = active
+        self.app.busy_indicator(active)
         state = 'disabled' if active else 'normal'
         for item in [*self.inputs, self.fetch, self.archive, self.include, self.limit, self.go, self.example]:
             item.configure(state=state)
@@ -189,9 +198,12 @@ class BenchWindow:
         self.draw()
         self.busy(False)
 
-    def discard_ok(self):
-        return not self.rows or self.saved or messagebox.askokcancel(
-            'MCP PathLens', self.t('替换当前未保存的测速结果？', 'Replace the unsaved results?'), parent=self.window)
+    def discard_ok(self, closing=False):
+        if not self.rows or self.saved:
+            return True
+        prompt = (self.t('放弃未保存的测速结果并退出？', 'Discard unsaved benchmark results and exit?')
+                  if closing else self.t('替换当前未保存的测速结果？', 'Replace the unsaved results?'))
+        return messagebox.askokcancel('MCP PathLens', prompt, parent=self.window)
 
     def start(self, fetch):
         t = self.t
@@ -255,6 +267,7 @@ class BenchWindow:
                     self.status.configure(text=t('已停止，保留已完成的结果。', 'Stopped. Completed results retained.'))
                 return
             if kind == 'models':
+                self.model_ids = value
                 self.choices.configure(values=value)
                 self.status.configure(text=t(f'已获取 {len(value)} 个模型，从“添加模型”中选择。',
                                              f'{len(value)} models available. Use Add model to select.'))

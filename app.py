@@ -8,8 +8,8 @@ import tkinter as tk
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
-from bench_window import BenchWindow
-
+from bench_window import BenchPage
+from dashboard import attach_scrollbar, render_dashboard, render_history
 from pathlens import (
     EN_STATES, HISTORY_LIMIT, STATES, VERSION, Check, ConfigError, Service, compare,
     data_dir, default_config, read_history, report, rule, save_baseline, scan, snapshot, write_text,
@@ -35,19 +35,6 @@ def demo():
     return current, snapshot(old)
 
 
-def attach_scrollbar(widget):
-    bar = ttk.Scrollbar(widget.master, command=widget.yview)
-
-    def update(start, end):
-        bar.set(start, end)
-        if float(start) <= 0 and float(end) >= 1:
-            bar.pack_forget()
-        elif not bar.winfo_manager():
-            bar.pack(side='right', fill='y', before=widget)
-
-    widget.configure(yscrollcommand=update)
-
-
 class App:
     def __init__(self, root):
         self.root = root
@@ -64,19 +51,22 @@ class App:
         self.selected_time = None
         self.query = tk.StringVar()
         self.scale = root.winfo_fpixels('1i') / 96
-        width = min(int(1080 * self.scale), root.winfo_screenwidth() - 40)
-        height = min(int(750 * self.scale), root.winfo_screenheight() - 90)
+        width = min(int(1200 * self.scale), root.winfo_screenwidth() - 40)
+        height = min(int(790 * self.scale), root.winfo_screenheight() - 90)
         root.geometry(f'{width}x{height}')
-        root.minsize(min(850, width), min(580, height))
+        root.minsize(min(round(1030*self.scale), width), min(round(640*self.scale), height))
         icon = Path(__file__).with_name('pathlens.ico')
         if os.name == 'nt' and icon.exists():
             root.iconbitmap(default=str(icon))
         self.style = ttk.Style(root)
         self.style.theme_use('clam')
+        self.page = 'overview'
+        self.bench = BenchPage(self)
+        root.protocol('WM_DELETE_WINDOW', self.close)
         self.build()
         self.query.trace_add('write', lambda *_: self.populate())
-        root.bind('<F5>', lambda event: self.reload())
-        root.bind('<Control-f>', lambda event: self.search.focus_set())
+        root.bind('<F5>', lambda event: self.reload() if self.page != 'bench' else None)
+        root.bind('<Control-f>', self.find_service)
 
     def tr(self, zh, en):
         return en if self.english else zh
@@ -111,7 +101,12 @@ class App:
         except OSError:
             messagebox.showwarning('MCP PathLens', self.tr('本次偏好仅在当前窗口生效。',
                                                            'Preferences apply to this window only.'))
+        selected = self.table.selection()
+        selected_name = self.services[int(selected[0])].name if selected and selected[0].isdigit() else None
         self.build()
+        if selected_name is not None:
+            self.reselect = selected_name
+            self.populate()
 
     def build(self):
         root = self.root
@@ -121,24 +116,53 @@ class App:
         self.states = EN_STATES if self.english else STATES
         t = self.tr
         root.configure(bg=c['bg'])
-        root.title('MCP PathLens  ·  ' + t('Codex 路径检查', 'Codex path check'))
-        bar = tk.Frame(root, bg=c['card'], padx=26, pady=14)
-        bar.pack(fill='x')
-        mark = tk.Canvas(bar, width=38, height=38, bg='#007565', highlightthickness=0)
-        mark.create_oval(8, 7, 25, 24, outline='white', width=3)
-        mark.create_line(23, 22, 31, 30, width=4, fill='#8ff5cb')
-        mark.create_line(12, 16, 16, 19, 22, 12, fill='white', width=2)
-        mark.pack(side='left', padx=(0, 12))
-        self.label(bar, 'MCP PathLens', 15, bold=True).pack(side='left')
-        self.label(bar, 'v' + VERSION, 9, 'muted').pack(side='left', padx=10)
-        self.button(bar, t('English', '简体中文'), lambda: self.appearance('english')).pack(side='right')
-        mode = t('浅色模式', 'Light mode') if self.dark else t('深色模式', 'Dark mode')
-        self.button(bar, mode, lambda: self.appearance('dark')).pack(side='right', padx=10)
-        self.toggle = self.button(bar, '', self.switch)
-        self.toggle.pack(side='right')
-        self.button(bar, t('API 测速', 'API benchmark'), lambda: BenchWindow(self), True).pack(side='right', padx=10)
-
-        foot = tk.Frame(root, bg=c['card'], padx=26, pady=14)
+        self.root.title('MCP PathLens')
+        self.pages = {}
+        self.nav = {}
+        self.titles = {'overview': t('环境概览', 'Overview'), 'services': t('路径诊断', 'Diagnostics'),
+                       'history': t('基准历史', 'Baselines'), 'bench': t('API 测速', 'API benchmark')}
+        rail = tk.Frame(root, bg='#102536', width=round(190*self.scale))
+        rail.pack(side='left', fill='y')
+        rail.pack_propagate(False)
+        brand = tk.Frame(rail, bg=rail['bg'])
+        brand.pack(fill='x', padx=17, pady=(24, 32))
+        mark = tk.Canvas(brand, width=35, height=35, bg=rail['bg'], highlightthickness=0)
+        mark.create_oval(2, 3, 25, 26, outline='#63efc8', width=3)
+        mark.create_line(22, 23, 31, 32, width=4, fill='#63efc8')
+        mark.create_line(8, 15, 12, 19, 20, 10, fill='white', width=2)
+        mark.pack(side='left', padx=(0, 7))
+        tk.Label(brand, text='PathLens', bg=rail['bg'], fg='white', font=('Segoe UI', 17, 'bold')).pack(side='left')
+        self.rail_note(rail, t('工作区', 'WORKSPACE'))
+        icons = {'overview': '\ue80f', 'services': '\ue9d9', 'history': '\ue81c', 'bench': '\ue945'}
+        for name, title in self.titles.items():
+            self.nav[name] = self.rail_action(rail, icons[name], title, lambda page=name: self.navigate(page))
+        tk.Frame(rail, bg='#294050', height=1).pack(fill='x', padx=18, pady=18)
+        self.toggle = self.rail_action(rail, '\ue768', '', self.switch)
+        bottom = tk.Frame(rail, bg=rail['bg'])
+        bottom.pack(side='bottom', fill='x', pady=(0, 18))
+        self.rail_action(bottom, '\ue708' if self.dark else '\ue790',
+                         t('浅色模式', 'Light mode') if self.dark else t('深色模式', 'Dark mode'),
+                         lambda: self.appearance('dark'))
+        self.rail_action(bottom, '\ue774', t('English', '简体中文'), lambda: self.appearance('english'))
+        self.rail_note(bottom, 'MCP PathLens   v' + VERSION)
+        self.workspace = tk.Frame(root, bg=c['bg'])
+        self.workspace.pack(fill='both', expand=True)
+        self.pages['bench'] = tk.Frame(self.workspace, bg=c['bg'])
+        self.bench.mount(self.pages['bench'])
+        self.config_area = tk.Frame(self.workspace, bg=c['bg'])
+        row = tk.Frame(self.config_area, bg=c['bg'], padx=26, pady=19)
+        row.pack(fill='x')
+        self.refresh = self.button(row, t('重新检查', 'Rescan'), self.reload, True)
+        self.refresh.pack(side='right')
+        self.button(row, t('选择配置', 'Open config'), self.choose).pack(side='right', padx=10)
+        self.heading = self.label(row, '', 18, bold=True)
+        self.heading.pack(fill='x')
+        self.location = self.label(row, '', 10, 'muted')
+        self.location.pack(fill='x', pady=(4, 0))
+        self.location.bind('<Configure>', self.fit_location)
+        for page in ('overview', 'services', 'history'):
+            self.pages[page] = tk.Frame(self.config_area, bg=c['bg'], padx=24, pady=2)
+        foot = tk.Frame(self.config_area, bg=c['card'], padx=24, pady=14)
         foot.pack(side='bottom', fill='x')
         self.export = self.button(foot, t('预览脱敏报告', 'Redacted report'), self.preview, True)
         self.export.pack(side='right')
@@ -154,17 +178,7 @@ class App:
         self.baseline.pack(side='left', padx=12)
         self.baseline.bind('<<ComboboxSelected>>', self.select_history)
 
-        body = tk.Frame(root, bg=c['bg'], padx=26, pady=18)
-        body.pack(fill='both', expand=True)
-        row = tk.Frame(body, bg=c['bg'])
-        row.pack(fill='x', pady=(0, 14))
-        self.refresh = self.button(row, t('重新检查', 'Rescan'), self.reload, True)
-        self.refresh.pack(side='right')
-        self.button(row, t('选择配置', 'Open config'), self.choose).pack(side='right', padx=10)
-        self.heading = self.label(row, '', 16, bold=True)
-        self.heading.pack(fill='x')
-        self.location = self.label(row, '', 10, 'muted')
-        self.location.pack(fill='x', pady=(3, 0))
+        body = self.pages['services']
         self.summary = tk.Frame(body, bg=c['bg'])
         self.summary.pack(fill='x')
         panel = tk.Frame(body, bg=c['bg'])
@@ -213,6 +227,78 @@ class App:
         self.detail.tag_configure('value', foreground=c['muted'], font=('Consolas', 10))
         self.detail.tag_configure('note', foreground=c['muted'], spacing3=10)
         self.reload()
+        self.navigate(self.page)
+
+    def rail_note(self, parent, text):
+        tk.Label(parent, text=text, bg=parent['bg'], fg='#91aaba', font=(FONT, 9)).pack(anchor='w', padx=21, pady=8)
+
+    def rail_action(self, parent, icon, title, command):
+        row = tk.Frame(parent, bg=parent['bg'], cursor='hand2')
+        row.pack(fill='x', padx=10, pady=2)
+        glyph = tk.Label(row, text=icon, font=('Segoe MDL2 Assets', 13), bg=row['bg'], fg='#afc6d5')
+        glyph.pack(side='left', padx=(12, 6))
+        button = tk.Button(row, text=title, bg=row['bg'], fg='#dbe9f0', command=command,
+                           activebackground='#194a50', activeforeground='white', relief='flat', bd=0,
+                           anchor='w', font=(FONT, 10, 'bold'), padx=6, pady=10, cursor='hand2')
+        button.pack(side='left', fill='x', expand=True)
+        glyph.bind('<Button-1>', lambda _: command())
+        return button
+
+    def busy_indicator(self, busy):
+        self.nav['bench'].configure(text=self.titles['bench'] + ('  •' if busy else ''))
+
+    def close(self):
+        if self.bench.running and not messagebox.askokcancel('MCP PathLens', self.tr(
+                '测速进行中，停止并退出？', 'Stop the benchmark and exit?')):
+            return
+        if self.bench.discard_ok(closing=True):
+            self.bench.close()
+            self.root.destroy()
+
+    def find_service(self, event=None):
+        if self.page != 'bench':
+            self.navigate('services')
+            self.search.focus_set()
+
+    def navigate(self, page):
+        self.page = page
+        for key, button in self.nav.items():
+            selected = key == page
+            bg = '#1c494c' if selected else '#102536'
+            button.master.configure(bg=bg)
+            for part in button.master.winfo_children():
+                part.configure(bg=bg, fg='#87f4d9' if selected else '#d0dfeb')
+            self.pages[key].pack_forget()
+        if page == 'bench':
+            self.config_area.pack_forget()
+        else:
+            self.config_area.pack(fill='both', expand=True)
+            self.heading.configure(text=self.titles[page] + (self.tr('  ·  示例', '  ·  Demo') if self.simulated else ''))
+        self.pages[page].pack(fill='both', expand=True, pady=(0, 14))
+        self.root.title('MCP PathLens  ·  ' + self.titles[page])
+
+    def fit_location(self, event=None):
+        text = self.tr('模拟数据 · 更新后的路径变化', 'Sample data · Changes after an update') if self.simulated else str(self.source)
+        width = self.location.winfo_width()
+        font = self.location['font']
+        def measure(value):
+            return self.root.tk.call('font', 'measure', font, value)
+        if width > 30 and measure(text) > width:
+            while text and measure('…' + text) > width:
+                text = text[1:]
+            text = '…' + text
+        self.location.configure(text=text)
+
+    def drill(self, state, service=None):
+        self.query.set('')
+        self.reselect = service
+        self.show_filter(state)
+        self.navigate('services')
+
+    def open_snapshot(self, index):
+        self.baseline.current(index)
+        self.select_history(True)
+        self.drill('change')
 
     def choose(self):
         filename = filedialog.askopenfilename(title=self.tr('选择 Codex 配置', 'Open Codex config'), filetypes=[('TOML', '*.toml')])
@@ -222,6 +308,8 @@ class App:
             self.reset()
 
     def switch(self):
+        if self.page == 'bench':
+            self.navigate('overview')
         self.simulated = not self.simulated
         self.reset()
 
@@ -245,11 +333,7 @@ class App:
             self.history = [{'time': 'demo', 'items': previous},
                             {'time': 'demo2', 'items': snapshot([self.services[1], self.services[3],
                                                                Service('legacy', [Check('url', 'remote')])])}]
-            self.heading.configure(text=t('故障示例 · 更新后的路径变化', 'Demo · After an update'))
-            self.location.configure(text=t('模拟数据，点击状态筛选服务。', 'Sample data. Select a status to filter services.'))
         else:
-            self.heading.configure(text=t('Codex 路径检查', 'Codex path check'))
-            self.location.configure(text=str(self.source))
             try:
                 self.services = scan(self.source, self.english)
             except ConfigError as exc:
@@ -272,6 +356,8 @@ class App:
         self.baseline.current(index)
         self.save.configure(state='disabled' if self.error or self.simulated or self.history_error else 'normal')
         self.export.configure(state='disabled' if self.error else 'normal')
+        self.fit_location()
+        self.heading.configure(text=self.titles[self.page] + (t('  ·  示例', '  ·  Demo') if self.simulated else ''))
         self.select_history()
 
     def select_history(self, event=None):
@@ -281,6 +367,8 @@ class App:
         self.previous = entry['items'] if entry and not self.error else None
         self.changes, self.removed = compare(self.services, self.previous, self.english)
         self.show_filter(self.filter)
+        render_dashboard(self)
+        render_history(self)
 
     def show_filter(self, key):
         self.filter = key
@@ -291,7 +379,7 @@ class App:
         stats = [('all', t('全部服务', 'All services'), len(self.services))]
         for state in ('ok', 'error', 'review', 'skip'):
             stats.append((state, self.states[state], sum(s.state == state for s in self.services)))
-        stats.append(('change', t('变化 / 移除', 'Changed / removed'),
+        stats.append(('change', t('新增及变化 / 移除', 'New + Δ / removed'),
                       f'{len(self.changes)} / {self.removed}' if self.previous is not None else '—'))
         for index, (state, title, number) in enumerate(stats):
             self.summary.columnconfigure(index, weight=1, uniform='stats')

@@ -6,6 +6,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+from dashboard import differences
+
 from pathlens import (
     EN_RULES, HISTORY_LIMIT, RULES, ConfigError, baseline_path, check_path, compare,
     inspect_service, read_baseline, read_history,
@@ -46,6 +48,9 @@ class PathLensTests(unittest.TestCase):
         self.assertEqual(changes, {'a': ['command 路径已变化'], 'c': ['新增服务']})
         self.assertEqual(removed, 1)
         self.assertEqual(compare(new, None), ({}, 0))
+        self.assertEqual(differences(snapshot(new), snapshot(old)), (1, 1, 1))
+        self.assertEqual(differences({}, snapshot(old)), (0, 0, 2))
+        self.assertEqual(differences(snapshot(old), snapshot(old)), (0, 0, 0))
 
     def test_failed_config_never_discloses_input(self):
         with self.assertRaises(ConfigError) as result:

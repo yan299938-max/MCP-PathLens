@@ -1,6 +1,6 @@
 # MCP PathLens
 
-A read-only Windows desktop app that checks local MCP paths in a Codex TOML file. Save a working baseline, rescan after an update, and see which executable, working directory or entry script disappeared. Switch between English and Simplified Chinese or light and dark mode from the top bar. PathLens remembers these preferences locally.
+A read-only Windows desktop app that checks local MCP paths in a Codex TOML file. Save a working baseline, rescan after an update, and see which executable, working directory or entry script disappeared. Switch between English and Simplified Chinese or light and dark mode from the sidebar. PathLens remembers these preferences locally.
 
 [中文使用说明](#中文使用说明) · [Build on Windows](#build-on-windows) · [Codex MCP documentation](https://developers.openai.com/codex/mcp/)
 
@@ -9,16 +9,16 @@ A read-only Windows desktop app that checks local MCP paths in a Codex TOML file
 ## Quick start
 
 1. Run `MCP-PathLens.exe` or start from source with `python app.py`. Python 3.11+ with Tk is sufficient for the source version.
-2. Choose **English** in the top bar. Select **Try demo** to explore two sample baselines, or **Open config** to inspect a TOML file. The default is `%CODEX_HOME%\config.toml`, falling back to `%USERPROFILE%\.codex\config.toml`.
+2. Choose **English** in the sidebar. Select **Try demo** to explore two sample baselines, or **Open config** to inspect a TOML file. The default is `%CODEX_HOME%\config.toml`, falling back to `%USERPROFILE%\.codex\config.toml`.
 3. When your setup works, select **Save baseline**. After an update press **F5**, choose a snapshot under **Compare with**, then click **Changed / removed**. Removed services are summarized by count because only fingerprints are retained. Each file keeps up to 20 manual snapshots, including an existing v0.1 baseline.
-4. Click a status to filter services. Press **Ctrl+F** to search by name or ID and **Esc** to clear the search. **All services** resets the status filter.
+4. In **Overview**, click a ring segment or a service to open **Diagnostics**. In **Baselines**, click a row to compare the current scan against that snapshot. Added, modified and removed counts are separate on these two pages. In **Diagnostics**, the change filter includes additions. Click a status to filter services. Press **Ctrl+F** to search by name or ID and **Esc** to clear the search. **All services** resets the status filter.
 5. Select **Redacted report** to preview a Markdown report for the entire file in the current language. Match service IDs to the local list by the S01, S02, … labels. IDs follow the order of the selected TOML file.
 
 A successful path check confirms filesystem availability only. The app reads one file at a time. Codex may merge other settings, use a different PATH, or keep an older session. The app never starts configured commands or contacts MCP endpoints.
 
 ## API benchmark
 
-Open **API benchmark → Offline demo** for simulated results. For live tests enter an HTTPS API base URL (or loopback HTTP), including the provider's version prefix. Fetch models or type up to eight comma-separated IDs. The optional key is sent to that endpoint in the Authorization header. Changing the URL clears the key. Live requests may be billed.
+Open **API benchmark → Offline demo** for simulated results. For live tests enter an HTTPS API base URL (or loopback HTTP), including the provider's version prefix. Fetch models or type up to eight comma-separated IDs. The optional key is sent to that endpoint in the Authorization header. You can switch pages during a benchmark. The key stays in memory until you change the URL or exit. Live requests may be billed.
 
 Tests use streaming Chat Completions, asking for integers 1–40 with a limit of 128 tokens. Select 1, 3 or 5 rounds. Requests run sequentially, rotating through models. The default limit parameter is max_tokens. Switch to max_completion_tokens for endpoints that require it. Disable usage requests if stream_options is unsupported. Stop takes effect between reads and requests.
 
@@ -39,17 +39,19 @@ First text is time to the first nonblank content delta. Total time includes the 
 
 在环境正常时点击「保存为基准」。更新后按 F5，从左下角「对比基准」选择要对照的时间，再点「变化 / 移除」。Δ 标记新增或变化的服务，已移除的服务按数量汇总。每份配置保留最近 20 个手动基准，兼容 v0.1 的旧基准。
 
-点击顶部状态卡片筛选服务，点击「全部服务」取消状态筛选。Ctrl+F 按名称或编号搜索，Esc 清空搜索。右上角可切换语言和深浅主题，偏好保存在本机。报告按当前语言导出，包含整份配置的检查结果。
+在「环境概览」点击环形图或服务行，即可跳到对应的诊断结果。「基准历史」逐行显示相对当前配置的差异，点击一行即可对比。概览和历史分别统计新增、变化和移除，诊断筛选将新增与变化合并。
+
+在「路径诊断」点击顶部状态卡片筛选服务，点击「全部服务」取消状态筛选。Ctrl+F 按名称或编号搜索，Esc 清空搜索。侧边栏下方可切换语言和深浅主题，偏好保存在本机。报告按当前语言导出，包含整份配置的检查结果。
 
 ### API 测速
 
-点击「API 测速 → 离线示例」查看模拟数据。实测时填写兼容 OpenAI Chat Completions 流式协议的 HTTPS 地址（本机回环地址也支持 HTTP），保留服务商要求的 /v1 等前缀。密钥只在窗口内使用，修改地址会清空密钥。点击「获取模型」向该地址请求模型列表，也可直接输入最多 8 个模型 ID。
+点击「API 测速 → 离线示例」查看模拟数据。实测时填写兼容 OpenAI Chat Completions 流式协议的 HTTPS 地址（本机回环地址也支持 HTTP），保留服务商要求的 /v1 等前缀。测速时可以切换到其他页面继续工作。密钥仅保存在本次会话的内存中，修改地址或退出应用时清除。点击「获取模型」向该地址请求模型列表，也可直接输入最多 8 个模型 ID。
 
 每个模型测 1、3 或 5 次，按轮次串行请求，每次要求输出 1 至 40，限制 128 Token。默认使用 max_tokens，按需勾选 max_completion_tokens。不支持 stream_options 的接口可取消「请求 Token 用量」。实测可能计费，点击「停止」后需等待当前网络读取结束。
 
 首字时间从请求开始计至第一段非空正文。总耗时包含等待和接收响应的时间。Token/s 按接口报告的输出 Token 数除以总耗时计算，可能包含推理用量。各指标取成功请求中有该数据的样本中位数。点击结果行查看时间或错误，缺失数据用 — 标记。
 
-点击「保存结果」后，每个地址最多保留 100 条模型汇总。重新填入相同地址，点「本地址历史」即可查看。历史库 benchmarks.sqlite3 位于下述本机数据目录，按地址指纹区分。历史与 CSV 包含模型名、时间、指标和错误码，省略密钥、实际地址和回复正文。
+点击「保存结果」后，每个地址最多保留 100 条模型汇总。重新填入相同地址，点「测速历史」即可查看。历史库 benchmarks.sqlite3 位于下述本机数据目录，按地址指纹区分。历史与 CSV 包含模型名、时间、指标和错误码，省略密钥、实际地址和回复正文。
 
 ### 检查范围和数据
 
