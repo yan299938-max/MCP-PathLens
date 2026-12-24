@@ -16,6 +16,16 @@ A read-only Windows desktop app that checks local MCP paths in a Codex TOML file
 
 A successful path check confirms filesystem availability only. The app reads one file at a time. Codex may merge other settings, use a different PATH, or keep an older session. The app never starts configured commands or contacts MCP endpoints.
 
+## Token usage
+
+Open **Token usage** to scan Codex rollout files in the background. Use **Today**, **7 days** or **30 days** and the model picker. Hover over a bar for exact daily counts. **F5** rereads local files. **Offline demo** uses synthetic data, separate from the diagnostics demo.
+
+![Simulated weekly usage by model](usage-preview.png)
+
+The dashboard reads rollout JSONL files from sessions and archived_sessions under CODEX_HOME (default ~/.codex). Dates use the computer’s local timezone. It uses cumulative counter differences and per-call counters, ignoring repeated totals and duplicate event copies. Model attribution follows the latest turn context in each log. Partial logs, missing fields and copied sessions can affect coverage. Cached input is included in input, and reasoning tokens are included in output. The cache share is cached input divided by input. Missing cache information gives a dash. This is local usage, independent of plan limits or billing.
+
+CSV export includes separate daily and model summaries for the selection. Use one group at a time to avoid counting totals twice. The export includes model IDs and counts. It omits prompts, responses, paths and session IDs.
+
 ## API benchmark
 
 Open **API benchmark → Offline demo** for simulated results. For live tests enter an HTTPS API base URL (or loopback HTTP), including the provider's version prefix. Fetch models or type up to eight comma-separated IDs. The optional key is sent to that endpoint in the Authorization header. You can switch pages during a benchmark. The key stays in memory until you change the URL or exit. Live requests may be billed.
@@ -42,6 +52,14 @@ First text is time to the first nonblank content delta. Total time includes the 
 在「环境概览」点击环形图或服务行，即可跳到对应的诊断结果。「基准历史」逐行显示相对当前配置的差异，点击一行即可对比。概览和历史分别统计新增、变化和移除，诊断筛选将新增与变化合并。
 
 在「路径诊断」点击顶部状态卡片筛选服务，点击「全部服务」取消状态筛选。Ctrl+F 按名称或编号搜索，Esc 清空搜索。侧边栏下方可切换语言和深浅主题，偏好保存在本机。报告按当前语言导出，包含整份配置的检查结果。
+
+### Token 用量
+
+侧边栏点击「Token 用量」开始后台读取本机日志。支持今天、近 7 天和近 30 天，按本机自然日统计，包含今天。右上角可筛选模型，鼠标移到柱形上查看当天输入和输出。按 F5 刷新。「离线示例」使用独立的模拟数据。
+
+数据来自 Codex 主目录下 sessions 和 archived_sessions 的 rollout 日志。优先核对会话累计差值与最近一次用量，跳过重复计数及同一事件的归档副本，按最近的 turn_context 归属模型。缺失或截断的日志可能影响覆盖范围。缓存输入已含在输入里，推理输出已含在输出里。缓存输入占比为缓存输入除以全部输入，信息不完整时显示 —。这些数据仅反映本机日志记录，无法据此换算订阅剩余额度或实际费用。
+
+CSV 导出包含日期和模型两组汇总，分析时只选一组，避免重复加总。导出包含模型名与统计值，省略会话 ID、路径、提问和回复内容。
 
 ### API 测速
 

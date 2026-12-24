@@ -9,6 +9,7 @@ from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
 from bench_window import BenchPage
+from usage_page import UsagePage
 from dashboard import attach_scrollbar, render_dashboard, render_history
 from pathlens import (
     EN_STATES, HISTORY_LIMIT, STATES, VERSION, Check, ConfigError, Service, compare,
@@ -62,10 +63,11 @@ class App:
         self.style.theme_use('clam')
         self.page = 'overview'
         self.bench = BenchPage(self)
+        self.usage = UsagePage(self)
         root.protocol('WM_DELETE_WINDOW', self.close)
         self.build()
         self.query.trace_add('write', lambda *_: self.populate())
-        root.bind('<F5>', lambda event: self.reload() if self.page != 'bench' else None)
+        root.bind('<F5>', self.refresh_page)
         root.bind('<Control-f>', self.find_service)
 
     def tr(self, zh, en):
@@ -119,7 +121,8 @@ class App:
         self.root.title('MCP PathLens')
         self.pages = {}
         self.nav = {}
-        self.titles = {'overview': t('环境概览', 'Overview'), 'services': t('路径诊断', 'Diagnostics'),
+        self.titles = {'overview': t('环境概览', 'Overview'), 'usage': t('Token 用量', 'Token usage'),
+                       'services': t('路径诊断', 'Diagnostics'),
                        'history': t('基准历史', 'Baselines'), 'bench': t('API 测速', 'API benchmark')}
         rail = tk.Frame(root, bg='#102536', width=round(190*self.scale))
         rail.pack(side='left', fill='y')
@@ -134,6 +137,7 @@ class App:
         tk.Label(brand, text='PathLens', bg=rail['bg'], fg='white', font=('Segoe UI', 17, 'bold')).pack(side='left')
         self.rail_note(rail, t('工作区', 'WORKSPACE'))
         icons = {'overview': '\ue80f', 'services': '\ue9d9', 'history': '\ue81c', 'bench': '\ue945'}
+        icons['usage'] = '\ue9d2'
         for name, title in self.titles.items():
             self.nav[name] = self.rail_action(rail, icons[name], title, lambda page=name: self.navigate(page))
         tk.Frame(rail, bg='#294050', height=1).pack(fill='x', padx=18, pady=18)
@@ -149,6 +153,8 @@ class App:
         self.workspace.pack(fill='both', expand=True)
         self.pages['bench'] = tk.Frame(self.workspace, bg=c['bg'])
         self.bench.mount(self.pages['bench'])
+        self.pages['usage'] = tk.Frame(self.workspace, bg=c['bg'], padx=22, pady=14)
+        self.usage.mount(self.pages['usage'])
         self.config_area = tk.Frame(self.workspace, bg=c['bg'])
         row = tk.Frame(self.config_area, bg=c['bg'], padx=26, pady=19)
         row.pack(fill='x')
@@ -255,8 +261,14 @@ class App:
             self.bench.close()
             self.root.destroy()
 
+    def refresh_page(self, event=None):
+        if self.page == 'usage':
+            self.usage.refresh()
+        elif self.page != 'bench':
+            self.reload()
+
     def find_service(self, event=None):
-        if self.page != 'bench':
+        if self.page not in ('bench', 'usage'):
             self.navigate('services')
             self.search.focus_set()
 
@@ -269,8 +281,10 @@ class App:
             for part in button.master.winfo_children():
                 part.configure(bg=bg, fg='#87f4d9' if selected else '#d0dfeb')
             self.pages[key].pack_forget()
-        if page == 'bench':
+        if page in ('bench', 'usage'):
             self.config_area.pack_forget()
+            if page == 'usage':
+                self.usage.open()
         else:
             self.config_area.pack(fill='both', expand=True)
             self.heading.configure(text=self.titles[page] + (self.tr('  ·  示例', '  ·  Demo') if self.simulated else ''))
@@ -308,7 +322,7 @@ class App:
             self.reset()
 
     def switch(self):
-        if self.page == 'bench':
+        if self.page in ('bench', 'usage'):
             self.navigate('overview')
         self.simulated = not self.simulated
         self.reset()
