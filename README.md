@@ -1,6 +1,6 @@
 # MCP PathLens
 
-A read-only Windows desktop app that checks local MCP paths in a Codex TOML file. Save a working baseline, rescan after an update, and see which executable, working directory or entry script disappeared. The interface is in Simplified Chinese.
+A read-only Windows desktop app that checks local MCP paths in a Codex TOML file. Save a working baseline, rescan after an update, and see which executable, working directory or entry script disappeared. Switch between English and Simplified Chinese or light and dark mode from the top bar. PathLens remembers these preferences locally.
 
 [中文使用说明](#中文使用说明) · [Build on Windows](#build-on-windows) · [Codex MCP documentation](https://developers.openai.com/codex/mcp/)
 
@@ -9,9 +9,10 @@ A read-only Windows desktop app that checks local MCP paths in a Codex TOML file
 ## Quick start
 
 1. Run `MCP-PathLens.exe` or start from source with `python app.py`. Python 3.11+ with Tk is sufficient for the source version.
-2. Select **查看示例** to explore simulated results, or **选择配置** to inspect another TOML file. The default is `%CODEX_HOME%\config.toml`, falling back to `%USERPROFILE%\.codex\config.toml`.
-3. With the setup working, choose **保存为基准**. After an update, press **F5**. Select a row marked Δ to inspect what changed. A removed service contributes to the removal count.
-4. Choose **预览脱敏报告** to review a Markdown report before saving it. Match service IDs to the local list by the S01, S02, … labels. IDs follow the order of the selected TOML file.
+2. Choose **English** in the top bar. Select **Try demo** to explore two sample baselines, or **Open config** to inspect a TOML file. The default is `%CODEX_HOME%\config.toml`, falling back to `%USERPROFILE%\.codex\config.toml`.
+3. When your setup works, select **Save baseline**. After an update press **F5**, choose a snapshot under **Compare with**, then click **Changed / removed**. Removed services are summarized by count because only fingerprints are retained. Each file keeps up to 20 manual snapshots, including an existing v0.1 baseline.
+4. Click a status to filter services. Press **Ctrl+F** to search by name or ID and **Esc** to clear the search. **All services** resets the status filter.
+5. Select **Redacted report** to preview a Markdown report for the entire file in the current language. Match service IDs to the local list by the S01, S02, … labels. IDs follow the order of the selected TOML file.
 
 A successful path check confirms filesystem availability only. The app reads one file at a time. Codex may merge other settings, use a different PATH, or keep an older session. The app never starts configured commands or contacts MCP endpoints.
 
@@ -26,12 +27,14 @@ A successful path check confirms filesystem availability only. The app reads one
 | 待确认 | 路径含变量、依赖启动目录、命令未在当前 PATH 找到，或读取受阻等。 |
 | 已跳过 | 远程服务或配置中已禁用的服务。 |
 
-在已知可用的环境中点击「保存为基准」。下次更新后按 F5，对照带 Δ 的服务查看差异。每个配置文件路径保留一个基准，重新保存会替换该基准。变化数包含新增服务，移除数单列。
+在环境正常时点击「保存为基准」。更新后按 F5，从左下角「对比基准」选择要对照的时间，再点「变化 / 移除」。Δ 标记新增或变化的服务，已移除的服务按数量汇总。每份配置保留最近 20 个手动基准，兼容 v0.1 的旧基准。
+
+点击顶部状态卡片筛选服务，点击「全部服务」取消状态筛选。Ctrl+F 按名称或编号搜索，Esc 清空搜索。右上角可切换语言和深浅主题，偏好保存在本机。报告按当前语言导出，包含整份配置的检查结果。
 
 ### 检查范围和数据
 
-- 检查 `[mcp_servers.*]` 中的 `command` 和可选的 `cwd`，对常见解释器直接指定的脚本检查 `args[0]`。带启动选项、包装器或其他位置的参数需要另查。
-- 程序只读所选配置。基准文件位于 `%LOCALAPPDATA%\MCP-PathLens`，包含时间、状态、服务名与路径的哈希指纹。删除对应 JSON 即可重置基准。基准用于对比，无法恢复旧配置。
+- 检查 `[mcp_servers.*]` 中的 `command` 和可选的 `cwd`，对常见解释器直接指定的脚本检查 `args[0]`。当配置明确指定了可访问的绝对工作目录时，也会在该目录下检查相对入口脚本。带启动选项、包装器或其他位置的参数需要另查。
+- 程序只读所选配置。基准文件位于 `%LOCALAPPDATA%\MCP-PathLens`，包含时间、状态、服务名与路径的哈希指纹。偏好单独保存在 `preferences.json` 中。历史损坏时程序会暂停保存，以免覆盖原记录。基准用于对比，无法恢复旧配置。
 - 界面会展示本地服务名称和路径。「预览脱敏报告」只输出固定提示、检查字段、编号、状态和变化。反馈问题时，请附上报告和重现步骤，省略原始配置与密钥。
 
 ## Build on Windows

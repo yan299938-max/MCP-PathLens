@@ -7,7 +7,8 @@ from pathlib import Path
 from unittest.mock import patch
 
 from pathlens import (
-    ConfigError, baseline_path, check_path, compare, inspect_service, read_baseline,
+    EN_RULES, HISTORY_LIMIT, RULES, ConfigError, baseline_path, check_path, compare,
+    inspect_service, read_baseline, read_history,
     report, save_baseline, scan, snapshot,
 )
 
@@ -88,3 +89,48 @@ class PathLensTests(unittest.TestCase):
         with self.assertRaises(ConfigError):
             scan(self.source)
         self.assertEqual(self.load(''), [])
+
+    def test_legacy_history_retention_and_isolation(self):
+        old = self.load('[mcp_servers.legacy]\nenabled=false')
+        legacy = {'version': 1, 'time': '2026-01-01T00:00:00', 'items': snapshot(old)}
+        path = baseline_path(self.source)
+        path.parent.mkdir()
+        path.write_text(json.dumps(legacy))
+        current = self.load('[mcp_servers.new]\ncommand="private_command"')
+        save_baseline(self.source, current)
+        history = read_history(self.source)
+        self.assertEqual(history[1]['items'], legacy['items'])
+        self.assertEqual(compare(current, history[1]['items'], True), ({'new': ['New service']}, 1))
+        self.assertEqual(read_history(self.folder / 'other.toml'), [])
+        for _ in range(HISTORY_LIMIT):
+            save_baseline(self.source, current)
+        history = read_history(self.source)
+        self.assertEqual(len(history), HISTORY_LIMIT)
+        self.assertNotIn('private_command', path.read_text())
+        self.assertEqual(history[-1]['items'], snapshot(current))
+
+    def test_unreadable_history_preserved(self):
+        save_baseline(self.source, [])
+        path = baseline_path(self.source)
+        path.write_text('broken')
+        with self.assertRaises(ConfigError):
+            save_baseline(self.source, [])
+        self.assertEqual(path.read_text(), 'broken')
+
+    def test_english_report_and_errors(self):
+        self.assertEqual(EN_RULES.keys(), RULES.keys())
+        services = self.load('[mcp_servers.private_name]\ncommand="private_command"')
+        text = report(services, {}, True)
+        self.assertIn('New service', text)
+        self.assertNotIn('private_', text)
+        self.source.write_text('private_key=invalid')
+        with self.assertRaisesRegex(ConfigError, 'Invalid TOML'):
+            scan(self.source, True)
+
+    def test_relative_script_uses_explicit_working_directory(self):
+        service = {'command': 'python', 'args': [self.entry.name], 'cwd': str(self.folder)}
+        self.assertEqual(inspect_service(service)[-1].code, 'script')
+        self.entry.unlink()
+        self.assertEqual(inspect_service(service)[-1].code, 'missing')
+        del service['cwd']
+        self.assertEqual(inspect_service(service)[-1].code, 'relative')
