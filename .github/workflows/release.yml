@@ -1,0 +1,45 @@
+name: Windows release
+on:
+  push:
+    branches: [main]
+    paths: ['RELEASES/v*.md']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: windows-release
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Test and build Windows packages
+        shell: pwsh
+        run: |
+          python -m venv .venv
+          ./.venv/Scripts/python.exe -m pip install pyinstaller==6.22.3 -r requirements.txt
+          if ($LASTEXITCODE) { throw 'Dependency installation failed' }
+          ./build.ps1
+          ./package.ps1
+      - name: Publish versioned files and bilingual release notes
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $version = ./.venv/Scripts/python.exe -c 'from pathlens import VERSION; print(VERSION)'
+          if ($version -notmatch '^[0-9]+[.][0-9]+[.][0-9]+$') { throw 'Invalid release version' }
+          $tag = "v$version"
+          $base = "dist/MCP-PathLens-$tag-windows-x64"
+          gh release create $tag "$base.msi" "$base.zip" "$base.sha256" --target $env:GITHUB_SHA --title "MCP PathLens $tag" --notes-file "RELEASES/$tag.md"
+          if ($LASTEXITCODE) { throw 'GitHub release failed' }

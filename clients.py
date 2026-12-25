@@ -69,7 +69,8 @@ def scan_claude(root):
                     moment = datetime.fromisoformat(event['timestamp']).astimezone()
                     session = str(event.get('sessionId') or path.name)
                     key = message.get('id') or event.get('requestId') or event.get('uuid')
-                    key = key or (session, moment, usage.total)
+                    if not key:
+                        key = (session, moment, message.get('model'), inputs, read, write, outputs)
                     if key in best:
                         data.duplicates += 1
                         if best[key][-1].total >= usage.total:

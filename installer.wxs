@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Product Id="*" Name="MCP PathLens" Manufacturer="MCP PathLens" Language="1033"
+           Version="$(var.Version)" UpgradeCode="B823F041-A3D1-4830-A136-D8E366D80515">
+    <Package InstallerVersion="500" Compressed="yes" InstallScope="perUser" Platform="x64" />
+    <MajorUpgrade DowngradeErrorMessage="A newer version of MCP PathLens is installed." />
+    <MediaTemplate EmbedCab="yes" />
+    <Icon Id="PathLens.ico" SourceFile="pathlens.ico" />
+    <Property Id="ARPPRODUCTICON" Value="PathLens.ico" />
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="LocalAppDataFolder">
+          <Directory Id="INSTALLDIR" Name="MCP PathLens">
+            <Component Id="PathLens" Guid="CD8038AB-70CB-49F0-8A68-7D11AE749557" Win64="yes">
+              <File Id="Executable" Source="dist/MCP-PathLens.exe">
+                <Shortcut Id="Launcher" Directory="ProgramMenuFolder" Name="MCP PathLens" WorkingDirectory="INSTALLDIR" Icon="PathLens.ico" Advertise="no" />
+              </File>
+              <File Id="License" Source="LICENSE" Name="LICENSE.txt" />
+              <RegistryValue Root="HKCU" Key="Software\MCP PathLens" Name="InstalledVersion" Type="string" Value="[ProductVersion]" KeyPath="yes" />
+              <RemoveFolder Id="Cleanup" On="uninstall" />
+            </Component>
+          </Directory>
+      </Directory>
+      <Directory Id="ProgramMenuFolder" />
+    </Directory>
+    <Feature Id="Main" Title="MCP PathLens" Level="1"><ComponentRef Id="PathLens" /></Feature>
+  </Product>
+</Wix>

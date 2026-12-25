@@ -28,6 +28,7 @@ Run from source:
 Build the standalone executable (also runs the tests first):
 
 ```powershell
+./.venv/Scripts/python.exe -m pip install pyinstaller==6.22.3
 ./build.ps1
 ```
 

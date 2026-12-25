@@ -1,4 +1,4 @@
-"""Local usage dashboard. Scan only when the user opens this page or refreshes it."""
+"""Client usage details and shared background scan for the dashboard."""
 
 import ntpath
 import queue
@@ -14,9 +14,10 @@ from dashboard import bind_open, clear, make_table, panel
 from pathlens import digest, write_text
 from clients import CLIENTS, scan_clients
 from cost_dialog import CostDialog
-from pricing import estimate, money, parse_rates, rate_key, store_rates
+from pricing import money, parse_rates, rate_key, store_rates, summarize_costs
 from usage import demo_usage, usage_csv
 from report_dialog import ReportDialog
+from trends import show_trends
 
 
 class UsagePage:
@@ -34,8 +35,9 @@ class UsagePage:
         self.data = None
         self.sources = {}
         self.client = 'Codex'
-        self.rates = self.load_rates()
+        self.rates = None
         self.busy = False
+        self.failed = False
         self.updated = ''
         self.demo = False
         self.day = None
@@ -46,45 +48,53 @@ class UsagePage:
         try:
             return store_rates()
         except (sqlite3.Error, OSError, ValueError):
-            return {}
+            return None
 
     def mount(self, page):
         self.page = page
-        self.render()
 
     def open(self):
         if not self.demo and self.data is None and not self.busy:
             self.refresh()
-        elif self.day != date.today():
+        else:
+            self.render_visible()
+
+    def render_visible(self):
+        if self.app.page == 'usage':
             self.render()
+        elif self.app.page == 'home':
+            self.app.home.render()
 
     def refresh(self):
         if self.busy or self.demo:
             return
         self.busy = True
-        self.render()
+        self.failed = False
+        self.render_visible()
         messages = queue.Queue()
 
         def run():
             try:
-                messages.put(scan_clients())
+                messages.put((scan_clients(), self.load_rates()))
             except Exception:
-                messages.put(None)
+                messages.put((None, None))
 
         def receive():
             try:
-                data = messages.get_nowait()
+                data, rates = messages.get_nowait()
             except queue.Empty:
                 self.app.root.after(80, receive)
                 return
             self.busy = False
+            self.failed = data is None
             if data is not None:
                 self.sources = data
                 self.data = data[self.client]
-                self.updated = datetime.now().strftime('%H:%M:%S')
-            self.render()
-            if data is None and not self.demo:
-                self.status.configure(text=self.t('扫描失败，请检查日志目录权限。', 'Scan failed. Check log permissions.'))
+                if not self.demo:
+                    self.rates = rates
+                self.updated = datetime.now().strftime('%m/%d %H:%M:%S')
+            self.render_visible()
+            self.app.tray.update()
 
         threading.Thread(target=run, daemon=True).start()
         self.app.root.after(80, receive)
@@ -92,28 +102,37 @@ class UsagePage:
     def switch(self):
         self.demo = not self.demo
         if self.demo:
-            self.actual_client = self.client
+            self.local_view = (self.client, self.model, self.project, self.focus_day, self.group, self.days, self.by_hour)
             self.client = 'Codex'
+            self.model = self.project = self.focus_day = None
+            self.group = 'model'
             self.rates = {rate_key('Codex', 'demo-' + name): parse_rates(prices) for name, prices in [
                 ('flash', ('0.2', '0.05', '', '0.8')), ('coder', ('1', '0.25', '', '4')),
                 ('reasoning', ('2', '0.5', '', '8'))]}
         else:
-            self.client = self.actual_client
+            (self.client, self.model, self.project, self.focus_day, self.group, self.days, self.by_hour) = self.local_view
             self.data = self.sources.get(self.client)
             self.rates = self.load_rates()
-        self.model = None
-        self.reset_scope()
         self.open()
 
     def pick_client(self, event):
         self.select_client((*CLIENTS, 'All')[event.widget.current()])
 
     def select_client(self, client):
+        if client == self.client:
+            return
+        if self.model is not None:
+            if self.client == 'All':
+                owner, _, name = self.model.partition(' / ')
+                self.model = name if owner == client else None
+            elif client == 'All':
+                self.model = self.client + ' / ' + self.model
+            else:
+                self.model = None
         self.client = client
         self.data = self.sources.get(self.client)
         self.group = 'client' if client == 'All' else 'model'
-        self.model = None
-        self.reset_scope()
+        self.render()
 
     def select_days(self, days):
         self.days = days
@@ -172,6 +191,10 @@ class UsagePage:
             note = t('模拟数据，仅用于体验筛选和图表。', 'Simulated data for preview only.')
         elif self.busy:
             note = t('正在读取本机客户端用量记录…', 'Reading client usage locally…')
+        elif self.failed:
+            note = t('扫描失败，请检查日志目录权限。', 'Scan failed. Check log permissions.')
+        elif self.rates is None:
+            note = t('价格库读取失败，已暂停估算。请检查后按 F5 重试。', 'Rates unavailable. Estimates paused. Press F5 to retry.')
         elif data:
             note = t(f'{self.updated} 更新   ·   已读 {data.files} 份本机日志，跳过 {data.skipped} 项   ·   本机时间，按日志统计，非订阅额度。',
                      f'{self.updated}   ·   {data.files} local logs, {data.skipped} skipped   ·   Local time. Log usage only, excludes plan limits.')
@@ -190,7 +213,7 @@ class UsagePage:
             return
         if self.focus_day and (self.day - self.focus_day).days not in range(self.days):
             self.focus_day = None
-        _, _, models = data.summarize(self.days, self.day, project=self.project)
+        totals, self.daily, models = data.summarize(self.days, self.day, project=self.project)
         self.names = [None, *models]
         if self.model not in self.names:
             self.model = None
@@ -200,22 +223,21 @@ class UsagePage:
         picker.current(self.names.index(self.model))
         picker.bind('<<ComboboxSelected>>', self.select_model)
         app.label(controls, t('模型', 'Model'), 10, 'muted').pack(side='right', padx=10)
-        _, self.daily, _ = data.summarize(self.days, self.day, self.model, project=self.project)
+        if self.model is not None:
+            totals, self.daily, models = data.summarize(self.days, self.day, self.model, project=self.project)
         span, end = (1, self.focus_day) if self.focus_day else (self.days, self.day)
-        totals, self.export_days, self.models = data.summarize(span, end, self.model, project=self.project)
+        if self.focus_day:
+            totals, self.export_days, self.models = data.summarize(span, end, self.model, project=self.project)
+        else:
+            self.export_days, self.models = self.daily, models
         if self.models and not self.demo and not self.busy:
             self.export.configure(state='normal')
-        if self.models and not self.busy:
+        if self.models and not self.busy and self.rates is not None:
             self.cost.configure(state='normal')
-        priced = []
-        for name, usage in self.models.items():
-            cost = estimate(usage, self.rates.get(rate_key(self.client, name)))
-            if cost is not None:
-                priced.append(cost.total)
-        subtotal = money(sum(priced)) if priced else t('待设单价', 'Set rates')
-        if not self.models:
-            subtotal = '—'
-        coverage = f'{len(priced)}/{len(self.models)}'
+        costs = summarize_costs(self.models, self.client, self.rates)
+        subtotal = money(costs.subtotal)
+        if self.models and not costs.estimates and self.rates is not None:
+            subtotal = t('查看费用明细', 'Check costs')
         stats = tk.Frame(page, bg=c['bg'])
         stats.pack(fill='x', pady=(0, 12))
         rate = '—' if totals.cache_rate is None else f'{totals.cache_rate:.1%}'
@@ -223,7 +245,7 @@ class UsagePage:
                    (t('输入', 'Input'), f'{totals.inputs:,}', 'change'),
                    (t('输出', 'Output'), f'{totals.outputs:,}', 'ink'),
                    (t('缓存输入占比', 'Cached input'), rate, 'ok'),
-                   (t('估算 USD · ', 'Est. USD · ') + coverage, subtotal, 'change')]
+                   (t('估算 · 覆盖 ', 'Est. · priced ') + costs.coverage, subtotal, 'change')]
         for i, (title, value, color) in enumerate(metrics):
             stats.columnconfigure(i, weight=1, uniform='numbers')
             box = panel(app, stats)
@@ -250,6 +272,9 @@ class UsagePage:
         toggle = app.button(heading, t('按日期', 'By date') if self.by_hour else t('按小时', 'By hour'), self.toggle_hours)
         toggle.configure(pady=2, padx=9)
         toggle.pack(side='left', padx=10)
+        trends = app.button(heading, t('趋势与预测', 'Trends'), lambda: show_trends(self, data), True)
+        trends.configure(pady=2, padx=9)
+        trends.pack(side='left')
         self.readout = app.label(heading, '', 9, 'muted')
         self.readout.pack(side='right')
         self.summary = t(f'缓存输入 {totals.cached:,}   ·   推理输出 {totals.reasoning:,}',
@@ -301,7 +326,9 @@ class UsagePage:
             self.table.insert('', 'end', values=(t('所选日期内没有用量记录。', 'No usage for these dates.'),))
             return
         self.table.configure(cursor='hand2' if self.group in ('client', 'project') else 'arrow')
-        _, _, groups = data.summarize(span, end, self.model, self.group, self.project)
+        groups = self.models
+        if self.group != 'model':
+            _, _, groups = data.summarize(span, end, self.model, self.group, self.project)
         self.group_keys = list(groups)
         labels = [self.project_label(name) for name in groups] if self.group == 'project' else []
         frequencies = Counter(labels)

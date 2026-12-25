@@ -4,14 +4,16 @@ import os
 import sqlite3
 import tempfile
 import unittest
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from decimal import Decimal
 from pathlib import Path
 from unittest.mock import patch
 
 from clients import combine, gemini_usage, scan_claude, scan_gemini, scan_opencode
-from pricing import estimate, parse_rates, rate_key, store_rates
+from pricing import estimate, parse_rates, rate_key, store_rates, summarize_costs
 from usage import LogData, Usage, counters, increment, usage_csv
+from trends import compare_periods, project_month
+from home import parse_budget, week_series
 
 
 class ClientTests(unittest.TestCase):
@@ -35,6 +37,17 @@ class ClientTests(unittest.TestCase):
         data = scan_claude(self.home)
         self.assertEqual((data.events, data.duplicates, data.skipped), (1, 1, 1))
         self.assertEqual(data.summarize(1, self.end)[0], Usage(45, 33, 10, 12, written=3))
+
+    def test_claude_same_time_and_total_without_ids(self):
+        path = self.home / 'projects/example/log.jsonl'
+        path.parent.mkdir(parents=True)
+        events = [dict(type='assistant', sessionId='s', timestamp=self.stamp,
+                       message=dict(model=name, usage=dict(input_tokens=8, output_tokens=2)))
+                  for name in ('first', 'second', 'first')]
+        path.write_text(chr(10).join(map(json.dumps, events)))
+        data = scan_claude(self.home)
+        self.assertEqual((data.events, data.duplicates), (2, 1))
+        self.assertEqual(data.summarize(1, self.end)[0].total, 20)
 
     def test_gemini_json_and_jsonl_snapshots(self):
         folder = self.home / 'tmp/hash/chats'
@@ -85,6 +98,90 @@ class ClientTests(unittest.TestCase):
 
 
 class CostTests(unittest.TestCase):
+    def test_broken_price_database_does_not_trigger_builtin_fallback(self):
+        from usage_page import UsagePage
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, LOCALAPPDATA=tmp):
+            target = Path(tmp) / 'MCP-PathLens' / 'rates.sqlite3'
+            target.parent.mkdir()
+            target.write_bytes(b'broken database')
+            rates = UsagePage.load_rates()
+            self.assertIsNone(rates)
+            models = {'gpt-6.2-sol': Usage(100, 100)}
+            self.assertIsNone(summarize_costs(models, 'Codex', rates).subtotal)
+            self.assertEqual(target.read_bytes(), b'broken database')
+            with self.assertRaises(ValueError):
+                parse_rates([None, '', '', ''])
+
+    def test_week_series_distinguishes_free_missing_and_partial_days(self):
+        data = LogData()
+        data.record(datetime(2025, 12, 31), 'free', '', 'a', Usage(100, 100))
+        data.record(datetime(2026, 1, 1), 'gpt-6.2-sol', '', 'b', Usage(100, 100))
+        data.record(datetime(2026, 1, 1), 'unknown', '', 'c', Usage(20, 20))
+        data.record(datetime(2026, 1, 2), 'gpt-6.2-sol', '', 'd', Usage(500_000, 500_000))
+        rates = {rate_key('Codex', 'free'): parse_rates(['0'] * 4)}
+        week = week_series(combine([data]), date(2026, 1, 2), rates)
+        self.assertEqual(len(week), 7)
+        self.assertEqual(week[0], (date(2025, 12, 27), 0, None))
+        self.assertEqual(week[-3][1:], (100, 0))
+        self.assertEqual(week[-2][1:], (120, None))
+        self.assertEqual(week[-1][1:], (500_000, Decimal('1')))
+
+    def test_budget_validation(self):
+        self.assertIsNone(parse_budget(''))
+        self.assertEqual(parse_budget('0.01'), Decimal('0.01'))
+        for invalid in ('0', '-2', '1e3', 'NaN', '0.001', '100000000'):
+            with self.assertRaises(ValueError):
+                parse_budget(invalid)
+
+    def test_reference_prices_in_combined_view_and_export(self):
+        models = {'Codex / gpt-6.2-sol': Usage(1_000_000, 800_000, 400_000, 200_000)}
+        self.assertEqual(summarize_costs(models, 'All', {}).subtotal, Decimal('2.84'))
+        exported = usage_csv({}, models, {}, 'All')
+        row = next(csv.DictReader(exported.lstrip(chr(0xfeff)).splitlines()))
+        self.assertEqual(Decimal(row['model_estimate_usd']), Decimal('2.84'))
+        rates = {rate_key('Codex', 'gpt-6.2-sol'): parse_rates(['0', '', '', '0'])}
+        self.assertIsNone(summarize_costs(models, 'All', rates).subtotal)
+        self.assertIsNone(summarize_costs({'gpt-6.2-sol-other': Usage(1, 1)}, 'Codex', {}).subtotal)
+
+    def test_month_projection_and_incomplete_coverage(self):
+        models = {'claude-sonnet-4-6': Usage(1_000_000, 1_000_000)}
+        costs = summarize_costs(models, 'Claude Code', {})
+        self.assertEqual(project_month(date(2024, 2, 10), costs), (2_900_000, Decimal('8.7')))
+        self.assertEqual(project_month(date(2025, 2, 28), costs), (1_000_000, Decimal('3')))
+        models['unknown'] = Usage(1, 1)
+        partial = summarize_costs(models, 'Claude Code', {})
+        self.assertEqual(project_month(date(2025, 1, 1), partial), (31_000_031, None))
+        free = {rate_key('Codex', 'free'): parse_rates(['0'] * 4)}
+        costs = summarize_costs({'free': Usage(10, 10)}, 'Codex', free)
+        self.assertEqual(project_month(date(2025, 4, 15), costs), (20, 0))
+        self.assertEqual(project_month(date(2025, 4, 15), summarize_costs({}, 'Codex', {})), (None, None))
+
+    def test_adjacent_periods_across_new_year(self):
+        daily = {date(2025, 12, 24): Usage(500), date(2025, 12, 25): Usage(80),
+                 date(2025, 12, 31): Usage(20), date(2026, 1, 1): Usage(17),
+                 date(2026, 1, 7): Usage(10), date(2026, 1, 8): Usage(999)}
+        self.assertEqual(compare_periods(daily, date(2026, 1, 7), 7), (27, 100))
+        self.assertEqual(compare_periods(daily, date(2026, 1, 7), 1), (10, 0))
+
+    def test_coverage_weights_tokens_and_counts_free_usage(self):
+        models = {'Codex / shared': Usage(90, 90), 'OpenCode / shared': Usage(10, 10)}
+        rates = {rate_key('OpenCode', 'shared'): parse_rates(['0', '', '', ''])}
+        summary = summarize_costs(models, 'All', rates)
+        self.assertEqual(summary.coverage, '10%')
+        self.assertEqual(summary.subtotal, 0)
+        self.assertEqual(summary.total_tokens - summary.priced_tokens, 90)
+        rates[rate_key('Codex', 'shared')] = parse_rates(['2', '', '', ''])
+        summary = summarize_costs(models, 'All', rates)
+        self.assertEqual(summary.coverage, '100%')
+        self.assertEqual(summary.subtotal, Decimal('0.00018'))
+
+    def test_incomplete_usage_cannot_round_up_to_full_coverage(self):
+        models = {'full': Usage(9999, 9999), 'partial': Usage(1, 1, unknown_cache=1)}
+        rates = {rate_key('Codex', name): parse_rates(['1'] * 4) for name in models}
+        self.assertEqual(summarize_costs(models, 'Codex', rates).coverage, '99.9%')
+        self.assertEqual(summarize_costs({}, 'Codex', rates).coverage, '—')
+        self.assertIsNone(summarize_costs(models, 'Codex', {}).subtotal)
+
     def test_estimates_export_once_per_priced_model(self):
         rates = {rate_key('OpenCode', 'a'): parse_rates(['2', '0.25', '3', '8'])}
         row = Usage(1000000, 800000, 400000, 200000, written=100000)

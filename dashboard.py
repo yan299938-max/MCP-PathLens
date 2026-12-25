@@ -5,6 +5,7 @@ import tkinter as tk
 from tkinter import ttk
 
 from pathlens import rule, snapshot
+from design import rounded
 
 
 ACCENTS = {'ok': '#10aa8b', 'error': '#ed6659', 'review': '#e5a039', 'skip': '#92a7be'}
@@ -35,7 +36,7 @@ def clear(page):
 
 
 def panel(app, parent):
-    return tk.Frame(parent, bg=app.colors['card'], highlightbackground=app.colors['line'], highlightthickness=1)
+    return rounded(tk.Frame(parent, bg=app.colors['card'], bd=2), 12)
 
 
 def header(app, parent, title, action, callback):

@@ -2,12 +2,12 @@
 
 ## Supported versions
 
-MCP PathLens is in beta. Security fixes are applied to the latest release.
+Security fixes are applied to the latest stable release.
 
 | Version | Supported |
 | ------- | --------- |
-| 0.9.x   | Yes       |
-| < 0.9   | No        |
+| 1.0.x   | Yes       |
+| < 1.0   | No        |
 
 ## Reporting a vulnerability
 

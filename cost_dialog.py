@@ -5,7 +5,8 @@ import tkinter as tk
 from tkinter import messagebox
 
 from dashboard import make_table, panel
-from pricing import estimate, money, parse_rates, quantities, rate_key, store_rates
+from pricing import (PRICE_DATE, builtin_rates, model_rates, money, parse_rates,
+                     quantities, rate_key, store_rates, summarize_costs)
 
 
 class CostDialog:
@@ -43,10 +44,10 @@ class CostDialog:
         cards.pack(fill='x', pady=12)
         self.values = []
         for i, title in enumerate((t('已计价小计', 'Priced subtotal'), t('模型覆盖', 'Models priced'),
-                                   t('缓存净节省', 'Net cache savings'))):
+                                   t('Token 覆盖率', 'Tokens priced'), t('缓存净节省', 'Net cache savings'))):
             cards.columnconfigure(i, weight=1, uniform='columns')
             box = panel(app, cards)
-            box.grid(row=0, column=i, sticky='ew', padx=(0, 10 if i < 2 else 0))
+            box.grid(row=0, column=i, sticky='ew', padx=(0, 10 if i < 3 else 0))
             app.label(box, title, 9, 'muted').pack(anchor='w', padx=12, pady=(7, 0))
             label = app.label(box, '', 15, 'ok' if i == 0 else 'ink', True)
             label.pack(anchor='w', padx=12, pady=(0, 7))
@@ -109,9 +110,17 @@ class CostDialog:
             self.table.selection_set(str(self.names.index(self.selected)))
             return
         self.selected = name
-        self.name.configure(text=name or self.t('未知模型', 'Unknown model'))
+        self.load_fields()
+
+    def load_fields(self):
+        title = self.selected or self.t('未知模型', 'Unknown model')
+        if self.key() in self.rates:
+            title += self.t(' · 示例价', ' · Demo') if self.page.demo else self.t(' · 自定义', ' · Custom')
+        elif builtin_rates(self.client, self.selected):
+            title += self.t(' · 内置参考价 ', ' · Reference rates ') + PRICE_DATE
+        self.name.configure(text=title)
         self.loading = True
-        rates = self.rates.get(self.key(), (None,)*4)
+        rates = model_rates(self.client, self.selected, self.rates) or (None,)*4
         self.initial = [format(v, 'f') if v is not None else '' for v in rates]
         for field, value in zip(self.inputs, self.initial):
             field.set(value)
@@ -125,18 +134,30 @@ class CostDialog:
         if self.loading:
             return
         t = self.t
+        fields = self.fields()
         try:
-            draft = parse_rates(self.fields())
+            draft = parse_rates(fields)
         except ValueError:
             draft = None
-        self.save.configure(state='normal' if draft is not None else 'disabled')
-        priced = []
+        changed = fields != self.initial
+        can_save = changed and draft is not None
+        self.save.configure(state='normal' if can_save else 'disabled',
+                            bg='#007565' if can_save else self.app.colors['soft'],
+                            disabledforeground=self.app.colors['muted'])
+        preview = dict(self.rates)
+        restoring = not any(fields) and not self.page.demo
+        if restoring:
+            preview.pop(self.key(), None)
+        else:
+            preview[self.key()] = draft
+        summary = summarize_costs(self.models, self.client, preview)
         for i, (name, row) in enumerate(self.models.items()):
-            rates = draft if name == self.selected else self.rates.get(rate_key(self.client, name))
-            result = estimate(row, rates)
+            result = summary.estimates.get(name)
             if result:
-                priced.append(result)
-                state = t('已计价', 'Priced')
+                if rate_key(self.client, name) in self.rates:
+                    state = t('示例价', 'Demo') if self.page.demo else t('自定义', 'Custom')
+                else:
+                    state = t('内置参考价', 'Reference')
             elif row.unknown_cache or row.unclassified:
                 state = t('用量明细不全', 'Incomplete usage')
             else:
@@ -147,18 +168,23 @@ class CostDialog:
                     self.details[j].configure(text=count + '  ·  ' + money(result.amounts[j] if result else None))
                 if draft is None:
                     state = t('单价格式有误', 'Invalid rates')
-                elif self.fields() != self.initial:
+                elif changed:
                     state = t('预览 · 未保存', 'Preview · unsaved')
             self.table.item(str(i), values=('  ' + (name or t('未知模型', 'Unknown')), f'{row.total:,}',
                                            money(result.total if result else None), state))
-        subtotal = sum(r.total for r in priced) if priced else None
-        savings = sum(r.savings for r in priced) if priced and all(r.savings is not None for r in priced) else None
-        for label, text in zip(self.values, [money(subtotal), f'{len(priced)} / {len(self.models)}', money(savings)]):
+        coverage = f'{len(summary.estimates)} / {len(self.models)}'
+        for label, text in zip(self.values, [money(summary.subtotal), coverage, summary.coverage, money(summary.savings)]):
             label.configure(text=text)
         msg = t('仅合计已计价模型。净节省以全部输入按普通价计算为基准。',
                 'Priced models only. Savings compare with full-rate input.')
         if draft is None:
             msg = t('请输入非负数字，最多 7 位整数和 8 位小数。', 'Use nonnegative rates with up to 7 whole and 8 decimal digits.')
+        elif restoring and builtin_rates(self.client, self.selected):
+            msg = t('保存后恢复内置参考价。', 'Save to restore reference rates.')
+        elif summary.total_tokens > summary.priced_tokens:
+            missing = summary.total_tokens - summary.priced_tokens
+            msg = t(f'小计未包含 {missing:,} Token。请检查单价和用量明细。',
+                    f'{missing:,} tokens excluded. Check rates and usage details.')
         self.status.configure(text=msg)
 
     def apply(self):
@@ -172,9 +198,8 @@ class CostDialog:
             except (sqlite3.Error, OSError, ValueError):
                 self.status.configure(text=self.t('保存失败，请检查本地价格库。', 'Cannot save to local rate database.'))
                 return
-        self.initial = fields
         self.page.rates = self.rates
-        self.calculate()
+        self.load_fields()
         self.status.configure(text=self.t('示例仅本次生效。' if self.page.demo else '已保存到本机。',
                                           'Demo only.' if self.page.demo else 'Saved locally.'))
 

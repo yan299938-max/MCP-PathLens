@@ -9,6 +9,10 @@ from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
 from bench_window import BenchPage
+from home import Home
+from design import brand_image, rounded
+from updates import Updates
+from tray import Tray
 from usage_page import UsagePage
 from dashboard import attach_scrollbar, render_dashboard, render_history
 from pathlens import (
@@ -61,14 +65,18 @@ class App:
             root.iconbitmap(default=str(icon))
         self.style = ttk.Style(root)
         self.style.theme_use('clam')
-        self.page = 'overview'
+        self.page = 'home'
         self.bench = BenchPage(self)
         self.usage = UsagePage(self)
+        self.home = Home(self, prefs if isinstance(prefs, dict) else {})
+        self.tray = Tray(self, icon)
+        self.updates = Updates(self, prefs if isinstance(prefs, dict) else {})
         root.protocol('WM_DELETE_WINDOW', self.close)
         self.build()
         self.query.trace_add('write', lambda *_: self.populate())
         root.bind('<F5>', self.refresh_page)
         root.bind('<Control-f>', self.find_service)
+        self.home.watch_date()
 
     def tr(self, zh, en):
         return en if self.english else zh
@@ -79,10 +87,11 @@ class App:
 
     def button(self, parent, text, command, primary=False):
         c = self.colors
-        return tk.Button(parent, text=text, command=command, bg='#007565' if primary else c['soft'],
+        button = tk.Button(parent, text=text, command=command, bg='#007565' if primary else c['soft'],
                          fg='white' if primary else c['ink'], activebackground=c['active'],
                          activeforeground=c['ink'], relief='flat', bd=0, cursor='hand2',
-                         padx=13, pady=8, font=(FONT, 10, 'bold'))
+                         padx=13, pady=8, font=(FONT, 10, 'bold'), disabledforeground=c['muted'])
+        return rounded(button, 8)
 
     def text_box(self, parent):
         c = self.colors
@@ -98,17 +107,22 @@ class App:
             self.dark = not self.dark
         else:
             self.english = not self.english
-        try:
-            write_text(self.preferences, json.dumps({'dark': self.dark, 'english': self.english}))
-        except OSError:
-            messagebox.showwarning('MCP PathLens', self.tr('本次偏好仅在当前窗口生效。',
-                                                           'Preferences apply to this window only.'))
+        self.save_preferences()
         selected = self.table.selection()
         selected_name = self.services[int(selected[0])].name if selected and selected[0].isdigit() else None
         self.build()
         if selected_name is not None:
             self.reselect = selected_name
             self.populate()
+
+    def save_preferences(self):
+        try:
+            write_text(self.preferences, json.dumps({'dark': self.dark, 'english': self.english,
+                       'check_updates': self.updates.auto, 'last_check': self.updates.checked,
+                       'budget': str(self.home.budget or ''), 'auto_refresh': self.home.auto}))
+        except OSError:
+            messagebox.showwarning('MCP PathLens', self.tr('本次偏好仅在当前窗口生效。',
+                                                           'Preferences apply to this window only.'))
 
     def build(self):
         root = self.root
@@ -121,22 +135,21 @@ class App:
         self.root.title('MCP PathLens')
         self.pages = {}
         self.nav = {}
-        self.titles = {'overview': t('环境概览', 'Overview'), 'usage': t('Token 用量', 'Token usage'),
+        self.titles = {'home': t('用量首页', 'Dashboard'), 'usage': t('Token 用量', 'Token usage'),
+                       'overview': t('环境概览', 'MCP overview'),
                        'services': t('路径诊断', 'Diagnostics'),
                        'history': t('基准历史', 'Baselines'), 'bench': t('API 测速', 'API benchmark')}
-        rail = tk.Frame(root, bg='#102536', width=round(190*self.scale))
+        rail = tk.Frame(root, bg='#101e30', width=round(190*self.scale))
         rail.pack(side='left', fill='y')
         rail.pack_propagate(False)
         brand = tk.Frame(rail, bg=rail['bg'])
-        brand.pack(fill='x', padx=17, pady=(24, 32))
-        mark = tk.Canvas(brand, width=35, height=35, bg=rail['bg'], highlightthickness=0)
-        mark.create_oval(2, 3, 25, 26, outline='#63efc8', width=3)
-        mark.create_line(22, 23, 31, 32, width=4, fill='#63efc8')
-        mark.create_line(8, 15, 12, 19, 20, 10, fill='white', width=2)
+        brand.pack(fill='x', padx=17, pady=(18, 14))
+        self.logo = brand_image(round(37 * self.scale))
+        mark = tk.Label(brand, image=self.logo, bg=rail['bg'], bd=0)
         mark.pack(side='left', padx=(0, 7))
         tk.Label(brand, text='PathLens', bg=rail['bg'], fg='white', font=('Segoe UI', 17, 'bold')).pack(side='left')
         self.rail_note(rail, t('工作区', 'WORKSPACE'))
-        icons = {'overview': '\ue80f', 'services': '\ue9d9', 'history': '\ue81c', 'bench': '\ue945'}
+        icons = {'home': '\ue80f', 'overview': '\ue9f9', 'services': '\ue9d9', 'history': '\ue81c', 'bench': '\ue945'}
         icons['usage'] = '\ue9d2'
         for name, title in self.titles.items():
             self.nav[name] = self.rail_action(rail, icons[name], title, lambda page=name: self.navigate(page))
@@ -144,6 +157,10 @@ class App:
         self.toggle = self.rail_action(rail, '\ue768', '', self.switch)
         bottom = tk.Frame(rail, bg=rail['bg'])
         bottom.pack(side='bottom', fill='x', pady=(0, 18))
+        if os.name == 'nt':
+            self.rail_action(bottom, '\ue921', t('收起到托盘', 'Hide to tray'), self.tray.hide)
+        self.update_link = self.rail_action(bottom, chr(0xe895), t('版本更新', 'Updates'), self.updates.open)
+        self.updates.refresh()
         self.rail_action(bottom, '\ue708' if self.dark else '\ue790',
                          t('浅色模式', 'Light mode') if self.dark else t('深色模式', 'Dark mode'),
                          lambda: self.appearance('dark'))
@@ -151,6 +168,7 @@ class App:
         self.rail_note(bottom, 'MCP PathLens   v' + VERSION)
         self.workspace = tk.Frame(root, bg=c['bg'])
         self.workspace.pack(fill='both', expand=True)
+        self.pages['home'] = tk.Frame(self.workspace, bg=c['bg'], padx=21, pady=15)
         self.pages['bench'] = tk.Frame(self.workspace, bg=c['bg'])
         self.bench.mount(self.pages['bench'])
         self.pages['usage'] = tk.Frame(self.workspace, bg=c['bg'], padx=22, pady=14)
@@ -177,9 +195,10 @@ class App:
         self.label(foot, t('对比基准', 'Compare with'), 10, 'muted').pack(side='left')
         self.style.configure('TCombobox', padding=6, arrowsize=15, background=c['soft'],
                              arrowcolor=c['ink'], bordercolor=c['line'])
-        self.style.map('TCombobox', fieldbackground=[('readonly', c['soft'])],
-                       selectbackground=[('readonly', c['soft'])], foreground=[('readonly', c['ink'])],
-                       selectforeground=[('readonly', c['ink'])])
+        self.style.map('TCombobox', fieldbackground=[('disabled', c['soft']), ('readonly', c['soft'])],
+                       selectbackground=[('disabled', c['soft']), ('readonly', c['soft'])],
+                       foreground=[('disabled', c['muted']), ('readonly', c['ink'])],
+                       selectforeground=[('disabled', c['muted']), ('readonly', c['ink'])])
         self.baseline = ttk.Combobox(foot, state='readonly', font=(FONT, 10), width=29)
         self.baseline.pack(side='left', padx=12)
         self.baseline.bind('<<ComboboxSelected>>', self.select_history)
@@ -239,13 +258,13 @@ class App:
         tk.Label(parent, text=text, bg=parent['bg'], fg='#91aaba', font=(FONT, 9)).pack(anchor='w', padx=21, pady=8)
 
     def rail_action(self, parent, icon, title, command):
-        row = tk.Frame(parent, bg=parent['bg'], cursor='hand2')
+        row = rounded(tk.Frame(parent, bg=parent['bg'], cursor='hand2'), 8)
         row.pack(fill='x', padx=10, pady=2)
         glyph = tk.Label(row, text=icon, font=('Segoe MDL2 Assets', 13), bg=row['bg'], fg='#afc6d5')
         glyph.pack(side='left', padx=(12, 6))
         button = tk.Button(row, text=title, bg=row['bg'], fg='#dbe9f0', command=command,
                            activebackground='#194a50', activeforeground='white', relief='flat', bd=0,
-                           anchor='w', font=(FONT, 10, 'bold'), padx=6, pady=10, cursor='hand2')
+                           anchor='w', font=(FONT, 10, 'bold'), padx=6, pady=5, cursor='hand2')
         button.pack(side='left', fill='x', expand=True)
         glyph.bind('<Button-1>', lambda _: command())
         return button
@@ -258,17 +277,18 @@ class App:
                 '测速进行中，停止并退出？', 'Stop the benchmark and exit?')):
             return
         if self.bench.discard_ok(closing=True):
+            self.tray.stop()
             self.bench.close()
             self.root.destroy()
 
     def refresh_page(self, event=None):
-        if self.page == 'usage':
+        if self.page in ('home', 'usage'):
             self.usage.refresh()
         elif self.page != 'bench':
             self.reload()
 
     def find_service(self, event=None):
-        if self.page not in ('bench', 'usage'):
+        if self.page not in ('bench', 'usage', 'home'):
             self.navigate('services')
             self.search.focus_set()
 
@@ -276,14 +296,14 @@ class App:
         self.page = page
         for key, button in self.nav.items():
             selected = key == page
-            bg = '#1c494c' if selected else '#102536'
+            bg = '#194746' if selected else '#101e30'
             button.master.configure(bg=bg)
             for part in button.master.winfo_children():
                 part.configure(bg=bg, fg='#87f4d9' if selected else '#d0dfeb')
             self.pages[key].pack_forget()
-        if page in ('bench', 'usage'):
+        if page in ('bench', 'usage', 'home'):
             self.config_area.pack_forget()
-            if page == 'usage':
+            if page in ('usage', 'home'):
                 self.usage.open()
         else:
             self.config_area.pack(fill='both', expand=True)
@@ -322,7 +342,7 @@ class App:
             self.reset()
 
     def switch(self):
-        if self.page in ('bench', 'usage'):
+        if self.page in ('bench', 'usage', 'home'):
             self.navigate('overview')
         self.simulated = not self.simulated
         self.reset()
@@ -341,7 +361,7 @@ class App:
         self.error = ''
         self.history = []
         self.history_error = False
-        self.toggle.configure(text=t('返回配置', 'Back to config') if self.simulated else t('查看示例', 'Try demo'))
+        self.toggle.configure(text=t('返回配置', 'Back to config') if self.simulated else t('MCP 示例', 'MCP demo'))
         if self.simulated:
             self.services, previous = demo()
             self.history = [{'time': 'demo', 'items': previous},

@@ -5,33 +5,57 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Platform: Windows](https://img.shields.io/badge/platform-Windows-blue.svg)](#build-on-windows)
 
-A local-first Windows toolkit for tracking AI coding usage, estimating token costs, benchmarking LLM APIs and diagnosing MCP environments. It reads Codex, Claude Code, Gemini CLI and OpenCode logs on your machine to chart token usage, estimate costs from your own price cards and build a shareable annual report. A separate diagnostics view checks Codex MCP paths against saved baselines. The app runs offline, keeps data on the local machine and does not upload usage.
+Track AI coding usage on Windows across Codex, Claude Code, Gemini CLI and OpenCode. MCP PathLens charts local logs, estimates token costs, creates PNG reports, diagnoses Codex MCP paths and benchmarks streaming APIs. The dashboard works offline. Network access is used for requested benchmarks, model discovery and optional GitHub release checks.
 
 [Download](#download) · [中文使用说明](#中文使用说明) · [Build on Windows](#build-on-windows) · [Codex MCP documentation](https://developers.openai.com/codex/mcp/)
 
-![MCP PathLens showing a simulated missing executable after an update](preview.png)
+![Seven-day usage, monthly model shares and a sample budget in the offline demo](dashboard-preview.png)
 
 ## Download
 
-Grab the latest Windows build from the [Releases page](https://github.com/yan299938-max/MCP-PathLens/releases/latest). Download `MCP-PathLens-v0.9.0-windows-x64.zip`, unzip it and run `MCP-PathLens.exe`. The executable is self-contained and needs no installer.
+Choose a Windows x64 package from [GitHub Releases](https://github.com/yan299938-max/MCP-PathLens/releases/latest). The **MSI** installs for the current user and adds a Start menu shortcut. For a portable copy, extract the **ZIP** and run MCP-PathLens.exe. Quit the old version from the tray before upgrading. Windows Settings → Apps removes the installed program. User preferences and price cards stay in the local data directory.
+
+[Version 1.0.0 module guide and changes since 0.9.0 · 中英文模块说明及更新日志](RELEASES/v1.0.0.md)
+
+## Updates
+
+Use **Updates → Check now** to check the latest published GitHub tag. Automatic checks are off by default. Enabling them sends a version check to GitHub once per local calendar day while the app runs. Checks send the app version and request metadata. Usage logs stay local. Open Releases to download an update.
 
 ## Quick start
 
-1. Run `MCP-PathLens.exe` or start from source with `python app.py`. The source version uses Python 3.11+, Tk and Pillow. Install Pillow with `python -m pip install Pillow`.
-2. Choose **English** in the sidebar. Select **Try demo** to explore two sample baselines, or **Open config** to inspect a TOML file. The default is `%CODEX_HOME%\config.toml`, falling back to `%USERPROFILE%\.codex\config.toml`.
+1. Run `MCP-PathLens.exe` or install dependencies with `python -m pip install -r requirements.txt` and start `python app.py` using Python 3.11+ with Tk.
+2. Choose **English** in the sidebar. Select **Offline demo** on the dashboard to explore usage. For path checks, open **MCP overview**, choose **Open config** for another file or select **MCP demo** for simulated checks.
 3. When your setup works, select **Save baseline**. After an update press **F5**, choose a snapshot under **Compare with**, then click **Changed / removed**. Removed services are summarized by count because only fingerprints are retained. Each file keeps up to 20 manual snapshots, including an existing v0.1 baseline.
 4. In **Overview**, click a ring segment or a service to open **Diagnostics**. In **Baselines**, click a row to compare the current scan against that snapshot. Added, modified and removed counts are separate on these two pages. In **Diagnostics**, the change filter includes additions. Click a status to filter services. Press **Ctrl+F** to search by name or ID and **Esc** to clear the search. **All services** resets the status filter.
 5. Select **Redacted report** to preview a Markdown report for the entire file in the current language. Match service IDs to the local list by the S01, S02, … labels. IDs follow the order of the selected TOML file.
 
 A successful path check confirms filesystem availability only. The app reads one file at a time. Codex may merge other settings, use a different PATH, or keep an older session. The app never starts configured commands or contacts MCP endpoints.
 
+![Simulated missing executable after an update](preview.png)
+
+## Dashboard
+
+At startup PathLens reads local logs for all supported clients in the background. The seven-day lines use separate scales with each peak in the legend. Hover for exact values. Daily costs require full pricing for that day. The monthly budget tracks the priced subtotal across all clients and resets its usage each calendar month. Check the token coverage next to it. The demo uses a separate $200 budget.
+
+Auto refresh is off by default. Enable it for five-minute scans, including while hidden in the Windows tray. Scans skip busy periods, modal dialogs and the demo. **Hide to tray** shows today's tokens on hover. Click the icon to reopen or use its menu to quit. Closing the window exits the app.
+
 ## Token usage
 
-Open **Token usage** to scan local logs in the background. Pick Codex, Claude Code, Gemini CLI, OpenCode, or **All clients** to compare them. Choose today, 7, 30 or 365 days and a model. Hover for exact counts. Click a bar or heatmap cell to filter the summary and rankings to that day. Click it again to return to the period. **F5** rereads local files. **Offline demo** uses synthetic data and rates.
+Open **Token usage** for detailed statistics. Pick Codex, Claude Code, Gemini CLI, OpenCode, or **All clients** to compare them. Choose today, 7, 30 or 365 days and a model. Hover for exact counts. Click a bar or heatmap cell to filter the summary and rankings to that day. Click it again to return to the period. **F5** rereads local files. **Offline demo** uses synthetic data and rates.
 
 The usage page reads Codex rollouts, Claude Code assistant usage in ~/.claude/projects/**/*.jsonl, Gemini CLI token records in ~/.gemini/tmp/*/chats/session-*.json or .jsonl, and OpenCode's ~/.local/share/opencode/opencode.db in read-only mode. It respects CODEX_HOME, CLAUDE_CONFIG_DIR, GEMINI_CLI_HOME (parent of .gemini) and XDG_DATA_HOME. Availability depends on local log retention and schema. The same request logged by different clients may appear twice in the combined view. Configuration diagnostics still target Codex TOML.
 
+### Trends
+
+Open **Trends** beside the chart. The selected day (default today) ends each 1, 7 and 30 day period. Each compares with the immediately preceding equal period. A zero baseline shows a dash. The current-month forecast uses the same client, model and project, regardless of the chart date. It scales the month-to-date total by calendar days in the month divided by elapsed days including today. Missing dates count as zero. Partial days and short histories can skew results. Cost forecasts require full token coverage.
+
 ### Costs
+
+If the local price database is unreadable, the app pauses cost estimates. Check file permissions and press **F5** to retry. When coverage is partial, the budget bar reflects only priced usage.
+
+PathLens matches 20 exact model IDs against offline standard text rates checked on 2026-12-25. Claude cache writes assume a five-minute lifetime. A saved custom rate card replaces the entire reference card. Clear all four fields and save to restore the default. Check the provider's rates for routed models, other cache durations or special tiers. [OpenAI](https://developers.openai.com/api/docs/pricing/) · [Anthropic](https://platform.claude.com/docs/en/about-claude/pricing) · [Google](https://ai.google.dev/gemini-api/docs/pricing)
+
+The dashboard shows the share of selected tokens included in the subtotal. **Costs** also shows how many models are priced and how many tokens are excluded. A zero rate counts as priced. Incomplete usage or missing required rates exclude the entire model for the selection.
 
 Open **Costs** and select a model. Enter USD per million ordinary input, cache read, cache write and output tokens. Leave unavailable prices blank and use 0 for explicitly free rates. Save to apply the rate card to all dates for that client and model, or save four blanks to remove it. Rates are stored locally in rates.sqlite3 under the PathLens data directory. Only models with sufficient usage and price data contribute to the subtotal. Coverage counts priced models. Net savings compares ordinary input pricing against actual input categories, including cache writes. CSV model rows include USD estimates and savings when available. This simple estimate excludes tiering, subscriptions and other charges.
 
@@ -65,7 +89,15 @@ First text is time to the first nonblank content delta. Total time includes the 
 
 ## 中文使用说明
 
-双击 `MCP-PathLens.exe`，程序会自动读取 Codex 的用户配置。也可以用「选择配置」打开项目中的 `.codex/config.toml`。首次使用可点「查看示例」，体验更新后程序文件消失、环境变量待确认等情形。
+从 [GitHub 发布页](https://github.com/yan299938-max/MCP-PathLens/releases/latest) 选择 Windows x64 安装方式。MSI 安装到当前用户并添加开始菜单快捷方式。ZIP 解压后直接运行。更新前请退出托盘中的旧版本。通过 Windows 设置中的「应用」可卸载安装版，个人偏好和价格库会保留。
+
+在「版本更新」中可立即查询 GitHub，或开启默认关闭的每日检查。检查请求包含应用版本和网络请求元数据。需要更新时点击「打开发布页」手动下载安装。
+
+启动后「用量首页」在后台汇总全部客户端的本机日志。近 7 天折线分别以各自峰值为上限，悬停查看每日数值。仅在当天用量全部计价时绘制费用点。月度预算以本月已计价小计为准，请同时查看计价覆盖率。预算金额按月沿用，月初重新累计。离线示例使用独立的 200 美元模拟预算。
+
+自动刷新默认关闭。开启后每 5 分钟尝试刷新，扫描中、模态窗口打开时和离线示例中暂停。「收起到托盘」后悬停可看今日用量，点击图标恢复，右键菜单可退出。关闭主窗口会退出程序。
+
+双击 `MCP-PathLens.exe`，程序会自动读取 Codex 的用户配置。也可以用「选择配置」打开项目中的 `.codex/config.toml`。首次使用可点「MCP 示例」，体验更新后程序文件消失、环境变量待确认等情形。
 
 | 界面状态 | 含义 |
 | --- | --- |
@@ -86,13 +118,23 @@ First text is time to the first nonblank content delta. Total time includes the 
 
 Claude Code 按回复 ID 对重复内容块去重。Gemini CLI 读取 JSON 和 JSONL 中带 tokens 的模型回复，仅有用户消息时无法统计。OpenCode 以只读方式查询本机 SQLite 消息表。不同客户端的日志独立汇总，若同一请求被多个客户端记录，合并后可能重复。工作目录缺失时归入未知项目。
 
+### 趋势与预测
+
+点击图表旁的「趋势与预测」，以所选日期（默认今天）为截止日，对比单日、近 7 天和近 30 天与各自上一个等长时段的用量。上期为零时环比显示 —。月末预测固定使用本月数据，沿用客户端、模型和项目筛选。本月累计值 ÷ 已过日历天数（含今天）× 当月天数，缺失日期按零计。今天尚未结束或日志不完整时结果可能偏低。费用预测要求本月全部 Token 已计价。
+
 ### 费用估算
+
+本地价格库读取失败时，费用估算暂停。检查文件权限后按 F5 重试。计价覆盖不全时，预算进度仅统计已计价部分。
+
+内置 20 个模型的标准文本 API 参考价，按完整模型名匹配，核对日期为 2026-12-25。Claude 缓存写入按 5 分钟计算。自定义单价整组优先，清空四项并保存可恢复参考价。代理渠道、阶梯价和其他缓存时长请按实际情况调整。
+
+用量页的覆盖率按已计价 Token 数占所选总用量的比例计算。费用窗口同时显示已计价模型数，覆盖不全时提示未计入的 Token 数。单价为 0 仍计入覆盖范围。切换客户端会保留所选日期和项目，退出离线示例会恢复本机筛选条件。
 
 点击「费用估算」并选择模型，依次填写普通输入、缓存读取、缓存写入和输出的单价，单位为美元 / 百万 Token。空白表示未知，明确免费填 0。输入时预览，保存后按客户端与模型分别应用到所有日期。清空四项后保存可移除价格。离线示例只使用虚构价格。
 
 普通输入量从全部输入中扣除缓存读取和写入。估算费用为四项用量乘各自单价后相加再除以一百万，推理输出只计一次。缓存净节省以全部输入按普通价计费为基准，扣除普通输入、缓存读写费用后得到，可能为负。覆盖数表示已计价模型数 / 所选模型数。缺少必要单价或用量明细时，该模型不参与小计。CSV 在模型行附费用和节省金额，缺失留空。单价以客户端和模型的指纹为索引，保存在本机 rates.sqlite3。固定单价估算不包含阶梯价、订阅费或其他收费。
 
-侧边栏点击「Token 用量」开始后台读取本机日志。支持今天、近 7 天、近 30 天和最近 365 天，按本机自然日统计，包含今天。可按模型筛选，鼠标悬停查看每日明细。点击柱形或热力图日期可查看当天的统计卡片和排行，再点一次回到整个时段。按 F5 刷新。「离线示例」使用独立的模拟数据。
+侧边栏点击「Token 用量」查看详细统计。支持今天、近 7 天、近 30 天和最近 365 天，按本机自然日统计，包含今天。可按模型筛选，鼠标悬停查看每日明细。点击柱形或热力图日期可查看当天的统计卡片和排行，再点一次回到整个时段。按 F5 刷新。「离线示例」使用独立的模拟数据。
 
 点「项目」按日志中的工作目录查看排名，再点项目行查看相关会话。以当前轮次的工作目录为准，缺失时使用会话提供的目录。界面显示文件夹名，重名时附短指纹。会话显示本地开始时间（缺失时取首次记录时间）及短指纹。热力图按当前范围内有用量的日期分四档着色，灰格表示当天没有记录到用量。CSV 仅导出当前筛选的日期与模型汇总。
 
@@ -132,11 +174,12 @@ Python 3.12 x64 and PyInstaller 6.22.3 were used for the Windows build. In Power
 
 ```powershell
 python -m venv .venv
-./.venv/Scripts/python.exe -m pip install pyinstaller==6.22.3 Pillow==13.0.0
+./.venv/Scripts/python.exe -m pip install pyinstaller==6.22.3 -r requirements.txt
 ./build.ps1
+./package.ps1
 ```
 
-The script runs the tests and creates `dist/MCP-PathLens.exe`. To run only the tests, use `python -m unittest discover -v`.
+The build runs tests and creates dist/MCP-PathLens.exe. The packaging step downloads WiX 3.14.1, verifies its SHA-256 and produces an MSI, portable ZIP and checksum file. Run tests separately with python -m unittest discover -v.
 
 ## Current limitations
 

@@ -3,6 +3,27 @@
 All notable changes to MCP PathLens are documented here. This project follows
 [Semantic Versioning](https://semver.org/).
 
+## [1.0.0] - 2026-12-26
+
+[English and Chinese release notes · 中英文更新说明](RELEASES/v1.0.0.md)
+
+- Ship a per-user Windows MSI alongside the portable ZIP with SHA-256 checksums.
+- Add manual and optional daily GitHub update checks, a new app icon, rounded controls and improved trend charts.
+
+- Show model share labels, daily comparisons and the remaining budget on the dashboard.
+- Recalculate date ranges at midnight and skip rendering hidden usage views.
+- Pause pricing when saved rates cannot be read. Refresh to retry after recovery.
+- Distinguish Claude responses without IDs that share timestamps and totals across models.
+
+- Start on an all-client dashboard with seven-day token and cost trends, monthly model shares and an optional USD budget.
+- Add opt-in five-minute refresh and a Windows tray icon with today's token total.
+
+- Match 20 exact model IDs to offline reference rates, with per-client overrides and CSV estimates.
+- Compare adjacent 1, 7 and 30 day periods and project current-month usage and cost.
+
+- Show the percentage of tokens included in the estimated subtotal and the exact number excluded when editing rates.
+- Keep date and project filters when switching clients. Restore the local dashboard after leaving the offline demo.
+
 ## [0.9.0] - 2026-12-24
 
 ### Added

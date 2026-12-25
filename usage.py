@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 
 from pathlens import default_config
-from pricing import estimate, rate_key
+from pricing import estimate, model_rates
 
 
 @dataclass
@@ -264,8 +264,8 @@ def usage_csv(daily, models, prices=None, client='Codex'):
             if label.lstrip().startswith(('=', '+', '-', '@')):
                 label = "'" + label
             result = None
-            if group == 'model' and prices:
-                result = estimate(row, prices.get(rate_key(client, key)))
+            if group == 'model' and prices is not None:
+                result = estimate(row, model_rates(client, key, prices))
             writer.writerow([group, label, row.total, row.inputs, row.cached if not row.unknown_cache else None,
                              row.outputs, row.reasoning, row.unclassified, row.cache_rate,
                              row.written if not row.unknown_cache else None, client,
