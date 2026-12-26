@@ -14,7 +14,7 @@ from dashboard import bind_open, clear, make_table, panel
 from pathlens import digest, write_text
 from clients import CLIENTS, scan_clients
 from cost_dialog import CostDialog
-from pricing import money, parse_rates, rate_key, store_rates, summarize_costs
+from pricing import parse_rates, rate_key, store_rates, summarize_costs
 from usage import demo_usage, usage_csv
 from report_dialog import ReportDialog
 from trends import show_trends
@@ -235,7 +235,7 @@ class UsagePage:
         if self.models and not self.busy and self.rates is not None:
             self.cost.configure(state='normal')
         costs = summarize_costs(self.models, self.client, self.rates)
-        subtotal = money(costs.subtotal)
+        subtotal = app.money(costs.subtotal)
         if self.models and not costs.estimates and self.rates is not None:
             subtotal = t('查看费用明细', 'Check costs')
         stats = tk.Frame(page, bg=c['bg'])

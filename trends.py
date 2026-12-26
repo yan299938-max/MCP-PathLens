@@ -6,7 +6,7 @@ from datetime import timedelta
 from decimal import Decimal
 
 from dashboard import panel
-from pricing import money, summarize_costs
+from pricing import summarize_costs
 
 
 def compare_periods(daily, end, days):
@@ -77,7 +77,7 @@ def show_trends(page, data):
     cards.pack(fill='x')
     metrics = [(t('本月已用', 'Tokens so far'), f'{costs.total_tokens:,}'),
                (t('预计整月 Token', 'Projected tokens'), f'{tokens:,}' if tokens is not None else '—'),
-               (t('预计整月费用', 'Projected cost'), money(amount))]
+               (t('预计整月费用', 'Projected cost'), app.money(amount))]
     for index, (label, value) in enumerate(metrics):
         cards.columnconfigure(index, weight=1, uniform='monthly')
         box = panel(app, cards)
@@ -92,7 +92,7 @@ def show_trends(page, data):
         note += t(f' 本月计价覆盖率 {costs.coverage}，全部计价后显示费用预测。',
                   f' {costs.coverage} priced. Full coverage is required for cost projection.')
     else:
-        note += t(f' 本月累计估算 {money(costs.subtotal)}。', f' Estimated so far: {money(costs.subtotal)}.')
+        note += t(f' 本月累计估算 {app.money(costs.subtotal)}。', f' Estimated so far: {app.money(costs.subtotal)}.')
     footnote = app.label(window, note, 10, 'muted')
     footnote.configure(wraplength=round(620 * app.scale), justify='left')
     footnote.pack(anchor='w', pady=(10, 12))

@@ -15,7 +15,7 @@ Track AI coding usage on Windows across Codex, Claude Code, Gemini CLI and OpenC
 
 Choose a Windows x64 package from [GitHub Releases](https://github.com/yan299938-max/MCP-PathLens/releases/latest). The **MSI** installs for the current user and adds a Start menu shortcut. For a portable copy, extract the **ZIP** and run MCP-PathLens.exe. Quit the old version from the tray before upgrading. Windows Settings → Apps removes the installed program. User preferences and price cards stay in the local data directory.
 
-[Version 1.0.0 module guide and changes since 0.9.0 · 中英文模块说明及更新日志](RELEASES/v1.0.0.md)
+[Version 1.1.0 · What changed since v1.0.0 · 中英文模块说明及更新日志](RELEASES/v1.1.0.md)
 
 ## Updates
 
@@ -53,7 +53,11 @@ Open **Trends** beside the chart. The selected day (default today) ends each 1, 
 
 If the local price database is unreadable, the app pauses cost estimates. Check file permissions and press **F5** to retry. When coverage is partial, the budget bar reflects only priced usage.
 
-PathLens matches 20 exact model IDs against offline standard text rates checked on 2026-12-25. Claude cache writes assume a five-minute lifetime. A saved custom rate card replaces the entire reference card. Clear all four fields and save to restore the default. Check the provider's rates for routed models, other cache durations or special tiers. [OpenAI](https://developers.openai.com/api/docs/pricing/) · [Anthropic](https://platform.claude.com/docs/en/about-claude/pricing) · [Google](https://ai.google.dev/gemini-api/docs/pricing)
+PathLens includes 37 offline reference cards. It matches known model IDs after stripping provider prefixes, normalizing case and checking selected aliases and date suffixes. Saved client-specific prices override the entire card. Claude cache writes assume five minutes. DeepSeek uses peak rates and Qwen uses International text rates. Check the provider for routed or tiered prices. [OpenAI](https://developers.openai.com/api/docs/pricing/) · [Anthropic](https://platform.claude.com/docs/en/about-claude/pricing) · [Google](https://ai.google.dev/gemini-api/docs/pricing) · [Additional sources](RELEASES/v1.1.0.md)
+
+Select **Review prices** on the dashboard for the current month, or **Token usage → Costs** for the current filters. For an uncertain ID, choose a reference model and multiplier, then select **Fill rates**. Review the preview before saving. The four resulting USD prices are saved as a snapshot. Changes to the reference library do not recalculate saved snapshots.
+
+**Settings** controls language, theme, refresh, currency, monthly budget and monthly plan fee. To display CNY, enter CNY per USD. All price inputs, budget and fee inputs and CSV amounts use USD. The dashboard ratio divides the priced month-to-date total for all clients by the plan fee. Partial coverage can understate the ratio.
 
 The dashboard shows the share of selected tokens included in the subtotal. **Costs** also shows how many models are priced and how many tokens are excluded. A zero rate counts as priced. Incomplete usage or missing required rates exclude the entire model for the selection.
 
@@ -126,7 +130,11 @@ Claude Code 按回复 ID 对重复内容块去重。Gemini CLI 读取 JSON 和 J
 
 本地价格库读取失败时，费用估算暂停。检查文件权限后按 F5 重试。计价覆盖不全时，预算进度仅统计已计价部分。
 
-内置 20 个模型的标准文本 API 参考价，按完整模型名匹配，核对日期为 2026-12-25。Claude 缓存写入按 5 分钟计算。自定义单价整组优先，清空四项并保存可恢复参考价。代理渠道、阶梯价和其他缓存时长请按实际情况调整。
+内置 37 组离线参考价，支持渠道前缀、大小写、部分别名和日期后缀。Claude 缓存写入按 5 分钟计算，DeepSeek 采用高峰价，通义千问采用国际区文本价。请按渠道实际收费调整。自定义价格按客户端和完整模型 ID 分别保存，优先于内置价格。清空四项后保存可恢复默认匹配。
+
+首页「补充单价」定位本月缺价模型。「Token 用量 → 费用估算」使用当前筛选。选择参考模型，填写渠道倍率，点击「填入参考价」并核对后保存。倍率应用到每项已知单价，保存的是计算后的美元价格快照。未确认的候选模板不参与估算。
+
+在「设置」中切换人民币并手动填写 1 美元兑换的人民币金额。预算、订阅费、单价及 CSV 保持美元口径。填入月订阅费后，首页会将所有客户端本月已计价的 API 等值小计与月费作比，计价不全时比值可能偏低。
 
 用量页的覆盖率按已计价 Token 数占所选总用量的比例计算。费用窗口同时显示已计价模型数，覆盖不全时提示未计入的 Token 数。单价为 0 仍计入覆盖范围。切换客户端会保留所选日期和项目，退出离线示例会恢复本机筛选条件。
 
@@ -185,7 +193,7 @@ The build runs tests and creates dist/MCP-PathLens.exe. The packaging step downl
 
 - Configuration diagnostics currently target Codex TOML only. Claude Code, Gemini CLI and OpenCode are supported for usage analytics.
 - Gemini CLI parsing passes fixture tests but still needs more real-world log samples to cover every schema.
-- Cost figures are estimates from unit prices you enter. They exclude subscription tiers and other charges.
+- Cost estimates use reference or custom rates and exclude actual subscription billing and tiered charges.
 - Usage reflects what is present in local logs, which may be truncated or incomplete, and does not map to plan quotas or actual billing.
 - The app is built and tested for Windows. Other platforms can run the source with Python and Tk but are untested.
 

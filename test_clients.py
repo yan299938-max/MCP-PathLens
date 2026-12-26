@@ -10,7 +10,9 @@ from pathlib import Path
 from unittest.mock import patch
 
 from clients import combine, gemini_usage, scan_claude, scan_gemini, scan_opencode
-from pricing import estimate, parse_rates, rate_key, store_rates, summarize_costs
+from pricing import (estimate, money, parse_rates, rate_key, reference_name, scaled_fields, suggested_template,
+                     store_rates, summarize_costs)
+from settings import parse_exchange
 from usage import LogData, Usage, counters, increment, usage_csv
 from trends import compare_periods, project_month
 from home import parse_budget, week_series
@@ -98,6 +100,40 @@ class ClientTests(unittest.TestCase):
 
 
 class CostTests(unittest.TestCase):
+    def test_matching_keeps_route_overrides_separate(self):
+        names = ['first/openai/GPT-6.2-SOL', 'second/gpt-6.2-sol-2026-12-01']
+        models = {'Codex / ' + name: Usage(1_000_000, 1_000_000) for name in names}
+        summary = summarize_costs(models, 'All', {})
+        self.assertEqual(summary.subtotal, 4)
+        rates = {rate_key('Codex', names[0]): parse_rates(['0', '', '', ''])}
+        self.assertEqual(summarize_costs(models, 'All', rates).subtotal, 2)
+        self.assertEqual(summarize_costs(models, 'All', rates).coverage, '100%')
+        self.assertEqual(reference_name('Codex', 'provider/deepseek-v4-flash'), 'deepseek-flash')
+        for invalid in ['provider/auto', 'gpt-6.2-sol-2026-02-30', 'vendor/glm-5.4-other', 'deepseek']:
+            self.assertIsNone(reference_name('Codex', invalid))
+
+    def test_suggestions_require_explicit_confirmation(self):
+        for name, template in [('demo-glm-5-4-p', 'glm-5.4'),
+                               ('example-deepseek-v4-1-flash-1001-p', 'deepseek-flash')]:
+            self.assertEqual(suggested_template(name), template)
+            self.assertEqual(suggested_template('Claude Code / ' + name), template)
+            self.assertIsNone(reference_name('Codex', name))
+            self.assertIsNone(summarize_costs({name: Usage(1, 1)}, 'Codex', {}).subtotal)
+        self.assertIsNone(suggested_template('router/auto'))
+
+    def test_multiplier_and_currency(self):
+        self.assertEqual(scaled_fields('glm-5.4', '0.5'), ['0.7', '0.13', '', '2.2'])
+        self.assertEqual(scaled_fields('deepseek-flash', '0'), ['0', '0', '', '0'])
+        self.assertEqual(money(Decimal('2.5'), parse_exchange('7.2')), '¥18.0000')
+        self.assertEqual(money(None, Decimal('7')), '—')
+        for invalid in ('-1', 'NaN', '1000', '0.1234567'):
+            with self.assertRaises(ValueError):
+                scaled_fields('glm-5', invalid)
+            with self.assertRaises(ValueError):
+                parse_exchange(invalid)
+        with self.assertRaises(ValueError):
+            parse_exchange('0')
+
     def test_broken_price_database_does_not_trigger_builtin_fallback(self):
         from usage_page import UsagePage
         with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, LOCALAPPDATA=tmp):

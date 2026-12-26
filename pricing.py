@@ -3,7 +3,8 @@
 import re
 import sqlite3
 from dataclasses import dataclass
-from decimal import Decimal
+from decimal import Decimal, ROUND_HALF_UP
+from datetime import datetime
 
 from pathlens import data_dir, digest
 
@@ -28,7 +29,7 @@ def parse_rates(fields):
     return tuple(rates)
 
 
-PRICE_DATE = '2026-12-25'
+PRICE_DATE = '2026-12-26'
 BUILTIN = {
     name: parse_rates(values.split('/')) for name, values in {
         'gpt-6.3-astra': '8/0.4/10/40',
@@ -51,20 +52,91 @@ BUILTIN = {
         'claude-sonnet-4-5-20250929': '3/0.3/3.75/15',
         'claude-haiku-4-5-20251001': '1/0.1/1.25/5',
         'gemini-2.5-flash-lite': '0.1/0.01//0.4',
+        'deepseek-flash': '0.30/0.006//1.20',
+        'deepseek-v4-pro': '1.32/0.044//3.96',
+        'glm-5.4': '1.4/0.26//4.4',
+        'glm-5.3': '1.4/0.26//4.4',
+        'glm-5.3-flash': '0.15/0.03//0.50',
+        'glm-5.3-flashx': '0.37/0.075//1.25',
+        'glm-5.2': '1.4/0.26//4.4',
+        'glm-5.1': '1.4/0.26//4.4',
+        'glm-5': '1/0.2//3.2',
+        'glm-4.7': '0.6/0.11//2.2',
+        'glm-4.7-flashx': '0.07/0.01//0.4',
+        'kimi-k2.6': '0.95/0.16//4',
+        'kimi-k2.7-code': '0.95/0.19//4',
+        'kimi-k2.7-code-highspeed': '1.90/0.38//8',
+        'minimax-m4': '0.80/0.05//3.10',
+        'minimax-m4-highspeed': '1.60/0.10//6.20',
+        'qwen3.5-flash': '0.10///0.40',
     }.items()
 }
 
 
-def builtin_rates(client, name):
+ALIASES = {
+    'deepseek-v4-flash': 'deepseek-flash',
+    'deepseek-v4.1-flash-1214': 'deepseek-flash',
+    'deepseek-v4-pro-0813': 'deepseek-v4-pro',
+    'claude-sonnet-4-5': 'claude-sonnet-4-5-20250929',
+    'claude-haiku-4-5': 'claude-haiku-4-5-20251001',
+}
+
+
+def reference_name(client, name):
     if client == 'All':
         name = name.partition(' / ')[2]
-    return BUILTIN.get(name)
+    model = name.rsplit('/', 1)[-1].strip().lower()
+    if model in BUILTIN:
+        return model
+    if model in ALIASES:
+        return ALIASES[model]
+    dated = re.fullmatch(r'(.+)-([0-9]{4}-[0-9]{2}-[0-9]{2}|[0-9]{8})', model)
+    if dated and dated[1] in BUILTIN:
+        try:
+            datetime.strptime(dated[2].replace('-', ''), '%Y%m%d')
+        except ValueError:
+            return None
+        return dated[1]
+    return None
+
+
+def suggested_template(name):
+    model = name.rsplit('/', 1)[-1].strip().lower()
+    if re.fullmatch(r'(?:[a-z0-9]+-)?deepseek-v4[.-]1-flash(?:-[0-9]{4})?(?:-p)?', model):
+        return 'deepseek-flash'
+    match = re.fullmatch(r'(?:[a-z0-9]+-)?glm-([45])[-.]([0-9])(-flashx?)?(?:-p)?', model)
+    if match:
+        candidate = f'glm-{match[1]}.{match[2]}' + (match[3] or '')
+        if candidate in BUILTIN:
+            return candidate
+    return None
+
+
+def builtin_rates(client, name):
+    return BUILTIN.get(reference_name(client, name))
+
+
+def scaled_fields(model, factor):
+    if not re.fullmatch(r'[0-9]{1,3}(?:[.][0-9]{1,6})?', factor):
+        raise ValueError
+    values = []
+    for price in BUILTIN[model]:
+        if price is None:
+            values.append('')
+            continue
+        value = price * Decimal(factor)
+        rounded = value.quantize(Decimal('0.00000001'), rounding=ROUND_HALF_UP)
+        if value and not rounded:
+            raise ValueError
+        values.append(format(rounded.normalize(), 'f'))
+    return values
 
 
 def model_rates(client, name, rates):
     if rates is None:
         return None
-    return rates.get(rate_key(client, name), builtin_rates(client, name))
+    key = rate_key(client, name)
+    return rates[key] if key in rates else builtin_rates(client, name)
 
 
 def store_rates(key=None, fields=None):
@@ -153,9 +225,13 @@ def summarize_costs(models, client, rates):
     return CostSummary(estimates, subtotal, savings, priced_tokens, total_tokens)
 
 
-def money(value):
+def money(value, exchange=None):
     if value is None:
         return '—'
+    symbol = '$'
+    if exchange is not None:
+        value *= exchange
+        symbol = '¥'
     if 0 < abs(value) < Decimal('0.0001'):
-        return '< $0.0001' if value > 0 else '> -$0.0001'
-    return f'${value:,.4f}'
+        return f'< {symbol}0.0001' if value > 0 else f'> -{symbol}0.0001'
+    return f'{symbol}{value:,.4f}'

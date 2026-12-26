@@ -2,20 +2,21 @@
 
 import sqlite3
 import tkinter as tk
-from tkinter import messagebox
+from tkinter import messagebox, ttk
 
 from dashboard import make_table, panel
-from pricing import (PRICE_DATE, builtin_rates, model_rates, money, parse_rates,
-                     quantities, rate_key, store_rates, summarize_costs)
+from pricing import (BUILTIN, PRICE_DATE, builtin_rates, model_rates, parse_rates,
+                     quantities, rate_key, reference_name, scaled_fields, store_rates, suggested_template,
+                     summarize_costs)
 
 
 class CostDialog:
-    def __init__(self, page):
+    def __init__(self, page, *, month=None, today=None):
         self.page = page
         self.app = app = page.app
         self.t = t = app.tr
-        self.models = page.models
-        self.client = page.client
+        self.models = page.models if month is None else month
+        self.client = page.client if month is None else 'All'
         self.rates = dict(page.rates)
         self.selected = None
         self.loading = False
@@ -32,7 +33,7 @@ class CostDialog:
         w.protocol('WM_DELETE_WINDOW', self.close)
         main = tk.Frame(w, bg=c['bg'], padx=20, pady=16)
         main.pack(fill='both', expand=True)
-        dates = list(page.export_days)
+        dates = list(page.export_days) if month is None else [today.replace(day=1), today]
         source = t('全部客户端', 'All clients') if self.client == 'All' else self.client
         if page.demo:
             source = t('模拟数据 · 示例价格', 'Demo data and rates')
@@ -56,6 +57,16 @@ class CostDialog:
         form.pack(side='bottom', fill='x', pady=(10, 0))
         self.name = app.label(form, '', 10, bold=True)
         self.name.pack(fill='x', padx=14, pady=(10, 2))
+        templates = tk.Frame(form, bg=c['card'])
+        templates.pack(fill='x', padx=14, pady=5)
+        app.label(templates, t('参考模型', 'Reference'), 9, 'muted').pack(side='left')
+        self.template = ttk.Combobox(templates, values=sorted(BUILTIN), state='readonly', width=32)
+        self.template.pack(side='left', padx=8)
+        app.label(templates, t('渠道倍率 ×', 'Multiplier ×'), 9, 'muted').pack(side='left')
+        self.factor = tk.StringVar(w, '1')
+        tk.Entry(templates, textvariable=self.factor, width=8, bg=c['soft'], fg=c['ink'],
+                 insertbackground=c['ink'], relief='flat').pack(side='left', padx=8, ipady=5)
+        app.button(templates, t('填入参考价', 'Fill rates'), self.fill_rates).pack(side='left')
         app.label(form, t('单价单位为美元 / 百万 Token。空白表示未知，免费请填 0。',
                           'USD per million tokens. Leave unknown rates blank. Enter 0 for free.'), 9, 'muted').pack(anchor='w', padx=14)
         fields = tk.Frame(form, bg=c['card'])
@@ -93,7 +104,12 @@ class CostDialog:
         for i, name in enumerate(self.names):
             self.table.insert('', 'end', iid=str(i))
         self.table.bind('<<TreeviewSelect>>', self.choose)
-        self.table.selection_set('0')
+        first = 0
+        if month is not None:
+            priced = summarize_costs(month, self.client, self.rates).estimates
+            first = next((i for i, name in enumerate(self.names) if name not in priced), 0)
+        self.table.selection_set(str(first))
+        self.table.see(str(first))
         self.choose()
 
     def key(self):
@@ -113,16 +129,39 @@ class CostDialog:
         self.load_fields()
 
     def load_fields(self):
+        match = reference_name(self.client, self.selected)
+        suggestion = suggested_template(self.selected) if not match else None
+        self.template.set(match or suggestion or '')
+        self.factor.set('1')
         title = self.selected or self.t('未知模型', 'Unknown model')
         if self.key() in self.rates:
             title += self.t(' · 示例价', ' · Demo') if self.page.demo else self.t(' · 自定义', ' · Custom')
-        elif builtin_rates(self.client, self.selected):
+        elif match:
             title += self.t(' · 内置参考价 ', ' · Reference rates ') + PRICE_DATE
+        elif suggestion:
+            title += self.t(' · 候选参考价，需确认', ' · Suggested only, review first')
         self.name.configure(text=title)
         self.loading = True
         rates = model_rates(self.client, self.selected, self.rates) or (None,)*4
         self.initial = [format(v, 'f') if v is not None else '' for v in rates]
         for field, value in zip(self.inputs, self.initial):
+            field.set(value)
+        self.loading = False
+        self.calculate()
+
+    def fill_rates(self):
+        model = self.template.get()
+        if model not in BUILTIN:
+            self.status.configure(text=self.t('请先选择参考模型。', 'Choose a reference model first.'))
+            return
+        try:
+            fields = scaled_fields(model, self.factor.get().strip())
+        except ValueError:
+            self.status.configure(text=self.t('倍率需为非负数字，最多 3 位整数和 6 位小数。',
+                                              'Use a nonnegative multiplier with up to 3 whole and 6 decimal digits.'))
+            return
+        self.loading = True
+        for field, value in zip(self.inputs, fields):
             field.set(value)
         self.loading = False
         self.calculate()
@@ -134,6 +173,7 @@ class CostDialog:
         if self.loading:
             return
         t = self.t
+        money = self.app.money
         fields = self.fields()
         try:
             draft = parse_rates(fields)
@@ -160,6 +200,8 @@ class CostDialog:
                     state = t('内置参考价', 'Reference')
             elif row.unknown_cache or row.unclassified:
                 state = t('用量明细不全', 'Incomplete usage')
+            elif suggested_template(name) and not builtin_rates(self.client, name):
+                state = t('待确认参考价', 'Review match')
             else:
                 state = t('缺少单价', 'Missing rates')
             if name == self.selected:
@@ -211,4 +253,4 @@ class CostDialog:
     def close(self):
         if self.discard_ok():
             self.dialog.destroy()
-            self.page.render()
+            self.page.render_visible()

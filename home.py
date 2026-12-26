@@ -11,7 +11,8 @@ from tkinter.font import Font
 from PIL import Image, ImageDraw, ImageTk
 
 from dashboard import clear, panel, header
-from pricing import money, summarize_costs
+from cost_dialog import CostDialog
+from pricing import summarize_costs
 from trends import project_month
 from usage import Usage, demo_usage
 
@@ -156,13 +157,16 @@ class Home:
         today = date.today()
         _, _, month = data.summarize(today.day, today)
         costs = summarize_costs(month, data.client, usage.rates)
+        if costs.priced_tokens < costs.total_tokens and usage.rates is not None and not usage.busy and not usage.demo:
+            app.button(top, t('补充单价', 'Review prices'),
+                       lambda: CostDialog(usage, month=month, today=today)).pack(side='right', padx=9)
         _, forecast = project_month(today, costs)
         week = week_series(data, today, usage.rates)
         _, tokens, amount = week[-1]
         previous = week[-2][1]
         change = f'{(tokens - previous) / previous:+.1%}' if previous else '—'
         daily_note = t('较昨日 ', 'vs yesterday ') + change
-        price_note = t('模拟价格', 'Demo rates') if usage.demo else t('按本机日志估算', 'Based on local logs')
+        price_note = t('模拟价格', 'Demo rates') if usage.demo else t('参考价或自定义价', 'Reference or custom')
         if not tokens:
             price_note = t('今日暂无记录', 'No records today')
         elif amount is None:
@@ -175,9 +179,9 @@ class Home:
         stats = tk.Frame(page, bg=colors['bg'])
         stats.pack(fill='x', pady=(0, 14))
         metrics = [(t('今日 Token', 'Tokens today'), f'{tokens:,}', 'ink'),
-                   (t('今日估算', 'Today’s estimate'), money(amount), 'ok'),
-                   (t('本月已计价小计', 'Monthly subtotal'), money(costs.subtotal), 'change'),
-                   (t('预计整月费用', 'Projected cost'), money(forecast), 'ink')]
+                   (t('今日估算', 'Today’s estimate'), app.money(amount), 'ok'),
+                   (t('本月已计价小计', 'Monthly subtotal'), app.money(costs.subtotal), 'change'),
+                   (t('预计整月费用', 'Projected cost'), app.money(forecast), 'ink')]
         for index, (label, value, color) in enumerate(metrics):
             stats.columnconfigure(index, weight=1, uniform='metrics')
             box = panel(app, stats)
@@ -210,7 +214,7 @@ class Home:
         budget = Decimal('200') if app.usage.demo else self.budget
         title = t('月度预算', 'Monthly budget')
         if budget:
-            title += '   $' + f'{budget:,.2f}'
+            title += '   ' + app.money(budget)
         app.label(row, title, 11, bold=True).pack(side='left')
         if not app.usage.demo:
             app.button(row, t('设置预算', 'Set budget'), self.edit_budget).pack(side='right')
@@ -224,25 +228,34 @@ class Home:
             if costs.total_tokens == costs.priced_tokens:
                 balance = budget - costs.subtotal
                 label = t('超出', 'Over by') if balance < 0 else t('剩余', 'Remaining')
-                text = t(f'已用 {ratio:.1%}', f'Used {ratio:.1%}') + f'   ·   {label} {money(abs(balance))}'
+                text = t(f'已用 {ratio:.1%}', f'Used {ratio:.1%}') + f'   ·   {label} {app.money(abs(balance))}'
             bar = tk.Frame(box, bg=app.colors['soft'], height=6)
             bar.pack(fill='x', padx=15, pady=(0, 12))
             tk.Frame(bar, bg=app.colors[color]).place(relwidth=min(1, float(ratio)), relheight=1)
         app.label(row, text, 10, color, True).pack(side='left', padx=14)
+        if app.subscription and not app.usage.demo:
+            comparison = t('本月 API 等值小计', 'Month-to-date API subtotal') + ' ' + app.money(costs.subtotal)
+            comparison += t('   /   月订阅费 ', '   /   Monthly plan ') + app.money(app.subscription)
+            if costs.subtotal is not None:
+                comparison += f'   ·   {costs.subtotal / app.subscription:.2f}×'
+            if costs.priced_tokens < costs.total_tokens:
+                comparison += t('（仅已计价部分）', ' (partial)')
+            app.label(box, comparison, 9, 'muted').pack(anchor='w', padx=15, pady=(0, 10))
 
     def lines(self, parent, week):
         app, colors = self.app, self.app.colors
         legend = tk.Frame(parent, bg=colors['card'])
         legend.pack(fill='x', padx=18)
-        for column, label, color in [(1, 'Token', 'change'), (2, 'USD', 'ok')]:
+        currency = 'CNY' if app.exchange else 'USD'
+        for column, label, color in [(1, 'Token', 'change'), (2, currency, 'ok')]:
             peak = max((point[column] for point in week if point[column] is not None), default=None)
-            value = f'{peak:,}' if column == 1 else money(peak)
+            value = f'{peak:,}' if column == 1 else app.money(peak)
             title = app.tr('峰值', 'peak')
             symbol = '●' if column == 1 else '◆'
             app.label(legend, f'{symbol} {label} {title}  {value}', 9, color, True).pack(side='left', padx=(0, 15))
         hint = app.tr('双轴独立刻度 · 悬停查看每日数值', 'Separate scales · Hover for daily totals')
         if any(tokens and amount is None for _, tokens, amount in week):
-            hint = app.tr('计价不全的日期省略费用点', 'USD omitted on partially priced days')
+            hint = app.tr('计价不全的日期省略费用点', 'Cost omitted on partially priced days')
         readout = app.label(parent, hint, 9, 'muted')
         readout.pack(side='bottom', anchor='w', padx=18, pady=(0, 12))
         canvas = tk.Canvas(parent, width=1, height=1, bg=colors['card'], highlightthickness=0)
@@ -294,7 +307,7 @@ class Home:
             canvas.delete('guide')
             canvas.create_line(x, 10, x, canvas.winfo_height() - 26, fill=colors['muted'], dash=(3, 3), tags='guide')
             canvas.tag_lower('guide')
-            readout.configure(text=f'{day}    ·    {tokens:,} Token    ·    {money(amount)}')
+            readout.configure(text=f'{day}    ·    {tokens:,} Token    ·    {app.money(amount)}')
 
         def leave(event):
             canvas.delete('guide')

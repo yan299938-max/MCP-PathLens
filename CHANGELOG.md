@@ -3,6 +3,14 @@
 All notable changes to MCP PathLens are documented here. This project follows
 [Semantic Versioning](https://semver.org/).
 
+## [1.1.0] - 2026-12-26
+
+[English and Chinese release notes · 中英文更新说明](RELEASES/v1.1.0.md)
+
+- Expand the offline rate library from 20 to 37 models and recognize provider prefixes, selected aliases and date suffixes.
+- Review missing prices from the dashboard and preview channel multipliers before saving custom rates.
+- Add local CNY conversion, monthly subscription comparisons and a shared settings window.
+
 ## [1.0.0] - 2026-12-26
 
 [English and Chinese release notes · 中英文更新说明](RELEASES/v1.0.0.md)

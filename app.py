@@ -9,7 +9,9 @@ from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
 from bench_window import BenchPage
-from home import Home
+from home import Home, parse_budget
+from pricing import money
+from settings import parse_exchange, show_settings
 from design import brand_image, rounded
 from updates import Updates
 from tray import Tray
@@ -52,6 +54,13 @@ class App:
             prefs = {}
         self.english = isinstance(prefs, dict) and prefs.get('english') is True
         self.dark = isinstance(prefs, dict) and prefs.get('dark') is True
+        if not isinstance(prefs, dict):
+            prefs = {}
+        try:
+            self.exchange = parse_exchange(prefs.get('exchange'))
+            self.subscription = parse_budget(prefs.get('subscription'))
+        except (TypeError, ValueError):
+            self.exchange = self.subscription = None
         self.filter = 'all'
         self.selected_time = None
         self.query = tk.StringVar()
@@ -68,9 +77,9 @@ class App:
         self.page = 'home'
         self.bench = BenchPage(self)
         self.usage = UsagePage(self)
-        self.home = Home(self, prefs if isinstance(prefs, dict) else {})
+        self.home = Home(self, prefs)
         self.tray = Tray(self, icon)
-        self.updates = Updates(self, prefs if isinstance(prefs, dict) else {})
+        self.updates = Updates(self, prefs)
         root.protocol('WM_DELETE_WINDOW', self.close)
         self.build()
         self.query.trace_add('write', lambda *_: self.populate())
@@ -80,6 +89,9 @@ class App:
 
     def tr(self, zh, en):
         return en if self.english else zh
+
+    def money(self, value):
+        return money(value, self.exchange)
 
     def label(self, parent, text, size=10, color='ink', bold=False):
         return tk.Label(parent, text=text, bg=parent['bg'], fg=self.colors[color], anchor='w',
@@ -118,6 +130,7 @@ class App:
     def save_preferences(self):
         try:
             write_text(self.preferences, json.dumps({'dark': self.dark, 'english': self.english,
+                       'exchange': str(self.exchange or ''), 'subscription': str(self.subscription or ''),
                        'check_updates': self.updates.auto, 'last_check': self.updates.checked,
                        'budget': str(self.home.budget or ''), 'auto_refresh': self.home.auto}))
         except OSError:
@@ -153,10 +166,11 @@ class App:
         icons['usage'] = '\ue9d2'
         for name, title in self.titles.items():
             self.nav[name] = self.rail_action(rail, icons[name], title, lambda page=name: self.navigate(page))
-        tk.Frame(rail, bg='#294050', height=1).pack(fill='x', padx=18, pady=18)
+        tk.Frame(rail, bg='#294050', height=1).pack(fill='x', padx=18, pady=10)
         self.toggle = self.rail_action(rail, '\ue768', '', self.switch)
         bottom = tk.Frame(rail, bg=rail['bg'])
-        bottom.pack(side='bottom', fill='x', pady=(0, 18))
+        bottom.pack(side='bottom', fill='x', pady=(0, 8))
+        self.rail_action(bottom, chr(0xe713), t('设置', 'Settings'), lambda: show_settings(self))
         if os.name == 'nt':
             self.rail_action(bottom, '\ue921', t('收起到托盘', 'Hide to tray'), self.tray.hide)
         self.update_link = self.rail_action(bottom, chr(0xe895), t('版本更新', 'Updates'), self.updates.open)
