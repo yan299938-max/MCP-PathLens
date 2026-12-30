@@ -15,7 +15,7 @@ Track AI coding usage on Windows across Codex, Claude Code, Gemini CLI and OpenC
 
 Choose a Windows x64 package from [GitHub Releases](https://github.com/yan299938-max/MCP-PathLens/releases/latest). The **MSI** installs for the current user and adds a Start menu shortcut. For a portable copy, extract the **ZIP** and run MCP-PathLens.exe. Quit the old version from the tray before upgrading. Windows Settings → Apps removes the installed program. User preferences and price cards stay in the local data directory.
 
-[Version 1.1.0 · What changed since v1.0.0 · 中英文模块说明及更新日志](RELEASES/v1.1.0.md)
+[Version 1.2.0 · What changed since v1.1.0 · 中英文模块说明及更新日志](RELEASES/v1.2.0.md)
 
 ## Updates
 
@@ -41,9 +41,9 @@ Auto refresh is off by default. Enable it for five-minute scans, including while
 
 ## Token usage
 
-Open **Token usage** for detailed statistics. Pick Codex, Claude Code, Gemini CLI, OpenCode, or **All clients** to compare them. Choose today, 7, 30 or 365 days and a model. Hover for exact counts. Click a bar or heatmap cell to filter the summary and rankings to that day. Click it again to return to the period. **F5** rereads local files. **Offline demo** uses synthetic data and rates.
+Open **Token usage** for detailed statistics. Pick Codex, Claude Code, Gemini CLI, OpenCode, Cline, Roo Code, or **All clients** to compare them. Choose today, 7, 30 or 365 days and a model. Hover for exact counts. Click a bar or heatmap cell to filter the summary and rankings to that day. Click it again to return to the period. **F5** rereads local files. **Offline demo** uses synthetic data and rates.
 
-The usage page reads Codex rollouts, Claude Code assistant usage in ~/.claude/projects/**/*.jsonl, Gemini CLI token records in ~/.gemini/tmp/*/chats/session-*.json or .jsonl, and OpenCode's ~/.local/share/opencode/opencode.db in read-only mode. It respects CODEX_HOME, CLAUDE_CONFIG_DIR, GEMINI_CLI_HOME (parent of .gemini) and XDG_DATA_HOME. Availability depends on local log retention and schema. The same request logged by different clients may appear twice in the combined view. Configuration diagnostics still target Codex TOML.
+The usage page reads Codex rollouts, Claude Code assistant usage in ~/.claude/projects/**/*.jsonl, Gemini CLI token records in ~/.gemini/tmp/*/chats/session-*.json or .jsonl, OpenCode's ~/.local/share/opencode/opencode.db in read-only mode, and Cline and Roo Code request counters from task message files in their editor storage folders (plus Documents/Cline and ~/.cline for Cline). It respects CODEX_HOME, CLAUDE_CONFIG_DIR, GEMINI_CLI_HOME (parent of .gemini) and XDG_DATA_HOME. Availability depends on local log retention and schema. The same request logged by different clients may appear twice in the combined view. Configuration diagnostics still target Codex TOML.
 
 ### Trends
 
@@ -118,9 +118,9 @@ First text is time to the first nonblank content delta. Total time includes the 
 
 ### Token 用量
 
-在日期左边切换 Codex、Claude Code、Gemini CLI、OpenCode 或「全部客户端」。合并视图支持按客户端排名，点击一行可查看该工具的用量。打开用量页后，程序在后台读取本机现有日志，无需密钥。多客户端支持限于用量分析，路径诊断仍针对 Codex。
+在日期左边切换 Codex、Claude Code、Gemini CLI、OpenCode、Cline、Roo Code 或「全部客户端」。合并视图支持按客户端排名，点击一行可查看该工具的用量。打开用量页后，程序在后台读取本机现有日志，无需密钥。多客户端支持限于用量分析，路径诊断仍针对 Codex。
 
-Claude Code 按回复 ID 对重复内容块去重。Gemini CLI 读取 JSON 和 JSONL 中带 tokens 的模型回复，仅有用户消息时无法统计。OpenCode 以只读方式查询本机 SQLite 消息表。不同客户端的日志独立汇总，若同一请求被多个客户端记录，合并后可能重复。工作目录缺失时归入未知项目。
+Claude Code 按回复 ID 对重复内容块去重。Gemini CLI 读取 JSON 和 JSONL 中带 tokens 的模型回复，仅有用户消息时无法统计。OpenCode 以只读方式查询本机 SQLite 消息表。Cline 和 Roo Code 读取编辑器任务目录里每次 API 请求的计数记录，缺少输出 Token 计数的请求不计入。不同客户端的日志独立汇总，若同一请求被多个客户端记录，合并后可能重复。工作目录缺失时归入未知项目。
 
 ### 趋势与预测
 
@@ -191,8 +191,8 @@ The build runs tests and creates dist/MCP-PathLens.exe. The packaging step downl
 
 ## Current limitations
 
-- Configuration diagnostics currently target Codex TOML only. Claude Code, Gemini CLI and OpenCode are supported for usage analytics.
-- Gemini CLI parsing passes fixture tests but still needs more real-world log samples to cover every schema.
+- Configuration diagnostics currently target Codex TOML only. Claude Code, Gemini CLI, OpenCode, Cline and Roo Code are supported for usage analytics.
+- Gemini CLI and Cline-family request parsing pass fixture tests but still need more real-world log samples to cover every schema.
 - Cost estimates use reference or custom rates and exclude actual subscription billing and tiered charges.
 - Usage reflects what is present in local logs, which may be truncated or incomplete, and does not map to plan quotas or actual billing.
 - The app is built and tested for Windows. Other platforms can run the source with Python and Tk but are untested.

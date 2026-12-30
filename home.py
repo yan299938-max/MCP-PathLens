@@ -148,7 +148,7 @@ class Home:
             if usage.failed:
                 hint = t('未能读取本机日志', 'Could not load local logs')
             app.label(empty, hint, 14, bold=True).pack(pady=(80, 15))
-            app.label(empty, 'Codex   ·   Claude Code   ·   Gemini CLI   ·   OpenCode', 10, 'ok', True).pack()
+            app.label(empty, 'Codex   ·   Claude Code   ·   Gemini CLI   ·   OpenCode   ·   Cline   ·   Roo Code', 10, 'ok', True).pack()
             app.label(empty, t('在任一客户端完成一次对话后按 F5，或先用模拟数据试试。',
                                'Finish a chat in a supported client and press F5, or try the demo.'),
                       10, 'muted').pack(pady=(6, 18))

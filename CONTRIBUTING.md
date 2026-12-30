@@ -39,8 +39,8 @@ The build uses PyInstaller 6.22.3 and produces `dist/MCP-PathLens.exe`.
 Open an issue with the bug report template. Include:
 
 - Steps to reproduce.
-- The client and log location involved (Codex, Claude Code, Gemini CLI or
-  OpenCode).
+- The client and log location involved (Codex, Claude Code, Gemini CLI,
+  OpenCode, Cline or Roo Code).
 - The redacted report from the app when the problem concerns MCP diagnostics.
 
 Do not paste raw configuration files, API keys, tokens, chat transcripts or

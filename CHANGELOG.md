@@ -3,6 +3,14 @@
 All notable changes to MCP PathLens are documented here. This project follows
 [Semantic Versioning](https://semver.org/).
 
+## [1.2.0] - 2026-12-29
+
+[English and Chinese release notes · 中英文更新说明](RELEASES/v1.2.0.md)
+
+- Add Cline and Roo Code usage analytics, reading per-request token counters from editor task message files.
+- Discover Cline and Roo Code storage across Documents/Cline, ~/.cline and VS Code / Code - Insiders globalStorage folders.
+- Count cache read and write tokens for Cline-family requests and deduplicate repeated request counters.
+
 ## [1.1.0] - 2026-12-26
 
 [English and Chinese release notes · 中英文更新说明](RELEASES/v1.1.0.md)

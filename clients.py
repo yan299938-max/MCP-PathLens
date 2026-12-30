@@ -8,7 +8,7 @@ from pathlib import Path
 
 from usage import LogData, Usage, number, project_key, scan_usage
 
-CLIENTS = ('Codex', 'Claude Code', 'Gemini CLI', 'OpenCode')
+CLIENTS = ('Codex', 'Claude Code', 'Gemini CLI', 'OpenCode', 'Cline', 'Roo Code')
 BAD_RECORD = (ValueError, TypeError, KeyError, AttributeError, OverflowError, OSError, RecursionError)
 
 
@@ -214,5 +214,110 @@ def scan_clients():
             results[client] = reader(*args)
         except BAD_RECORD:
             results[client] = LogData(client=client, skipped=1)
+    for client, kind in (('Cline', 'cline'), ('Roo Code', 'roo')):
+        try:
+            results[client] = scan_cline_family(client, cline_family_roots(kind))
+        except (OSError, RecursionError):
+            results[client] = LogData(client=client, skipped=1)
     results['All'] = combine(results.values())
     return results
+
+
+def cline_family_roots(kind):
+    home = Path.home()
+    appdata = Path(os.getenv('APPDATA') or home / 'AppData' / 'Roaming')
+    roots = [home / 'Documents' / 'Cline', home / '.cline'] if kind == 'cline' else []
+    for editor in ('Code', 'Code - Insiders'):
+        storage = appdata / editor / 'User' / 'globalStorage'
+        if not storage.is_dir():
+            continue
+        for item in storage.iterdir():
+            if not item.is_dir() or not (item / 'tasks').is_dir():
+                continue
+            if cline_extension_match(item.name, kind):
+                roots.append(item)
+    return roots
+
+
+def cline_extension_match(name, kind):
+    """Match a VS Code globalStorage extension folder to the Cline or Roo tool."""
+    lowered = name.lower()
+    if 'roo' in lowered:
+        return kind == 'roo'
+    return kind == 'cline' and ('cline' in lowered or 'claude-dev' in lowered)
+
+
+def cline_record(message, task_id):
+    if not isinstance(message, dict) or message.get('type') != 'say' or message.get('say') != 'api_req_finished':
+        return None
+    raw = message.get('request')
+    if not isinstance(raw, dict):
+        text = message.get('text')
+        raw = json.loads(text) if isinstance(text, str) else None
+        if not isinstance(raw, dict):
+            return None
+    outputs = raw.get('tokensOut')
+    reported = raw.get('tokensIn')
+    if number(outputs) and number(reported):
+        return raw, message, outputs, reported
+    raise ValueError('Incomplete request counters')
+
+
+def cline_usage(raw, message, outputs, reported):
+    reads = raw.get('cacheReads', 0)
+    writes = raw.get('cacheWrites', 0)
+    stamp = message.get('ts')
+    info = message.get('modelInfo')
+    if not number(reads) or not number(writes) or not number(stamp) or reported < reads + writes:
+        raise ValueError('Inconsistent token counts')
+    model = raw.get('model') or (info.get('modelId') if isinstance(info, dict) else None) or ''
+    provider = raw.get('provider') or (info.get('providerId') if isinstance(info, dict) else None)
+    if provider and model:
+        model = f'{provider}/{model}'
+    usage = Usage(reported + outputs, reported, reads, outputs, written=writes)
+    moment = datetime.fromtimestamp(stamp / 1000, timezone.utc).astimezone()
+    key = (stamp, model, reported, outputs, reads, writes)
+    return moment, model, key, usage
+
+
+def scan_cline_family(client, roots):
+    data = LogData(client=client)
+    for root in roots:
+        tasks = root / 'tasks'
+        if not tasks.is_dir():
+            continue
+        for task in tasks.iterdir():
+            if not task.is_dir():
+                continue
+            rows = None
+            for name in ('ui_messages.json', 'claude_messages.json'):
+                path = task / name
+                if not path.is_file():
+                    continue
+                try:
+                    loaded = json.loads(path.read_bytes())
+                except (ValueError, OSError, RecursionError):
+                    data.skipped += 1
+                else:
+                    rows = loaded if isinstance(loaded, list) else None
+                break
+            if rows is None:
+                continue
+            data.files += 1
+            best = {}
+            for message in rows:
+                try:
+                    entry = cline_record(message, task.name)
+                    if entry is None:
+                        continue
+                    raw, msg, outputs, reported = entry
+                    moment, model, key, usage = cline_usage(raw, msg, outputs, reported)
+                    key = (task.name, *key)
+                    if key in best:
+                        data.duplicates += 1
+                        continue
+                    best[key] = usage
+                    record(data, moment, model, '', task.name, usage)
+                except BAD_RECORD:
+                    data.skipped += 1
+    return data

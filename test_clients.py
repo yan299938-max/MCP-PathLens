@@ -9,7 +9,8 @@ from decimal import Decimal
 from pathlib import Path
 from unittest.mock import patch
 
-from clients import combine, gemini_usage, scan_claude, scan_gemini, scan_opencode
+from clients import (cline_extension_match, cline_family_roots, cline_record, cline_usage, combine, gemini_usage,
+                     scan_claude, scan_cline_family, scan_gemini, scan_opencode)
 from pricing import (estimate, money, parse_rates, rate_key, reference_name, scaled_fields, suggested_template,
                      store_rates, summarize_costs)
 from settings import parse_exchange
@@ -81,6 +82,64 @@ class ClientTests(unittest.TestCase):
         data = scan_opencode(dbfile)
         self.assertEqual(data.summarize(1, self.end)[0], Usage(75, 60, 32, 15, 6, written=8))
         self.assertEqual(before, dbfile.read_bytes())
+
+    def test_cline_task_files_and_deduplication(self):
+        ts = int(self.now.timestamp() * 1000)
+        finished = lambda index: dict(type='say', say='api_req_finished', ts=ts + index,
+                                      request=dict(tokensIn=40, tokensOut=10, cacheReads=30, cacheWrites=5,
+                                                   model='sonnet', provider='anthropic'))
+        (self.home / 'tasks' / 'one').mkdir(parents=True)
+        rows = [finished(0), dict(type='say', say='text'), finished(0), finished(1)]
+        (self.home / 'tasks' / 'one' / 'ui_messages.json').write_text(json.dumps(rows))
+        (self.home / 'tasks' / 'two').mkdir()
+        (self.home / 'tasks' / 'two' / 'claude_messages.json').write_text(
+            json.dumps([dict(type='say', say='api_req_finished', ts=ts, request=dict(tokensIn=20, tokensOut=5))]))
+        (self.home / 'tasks' / 'two' / 'notes.txt').write_text('not a message file')
+        data = scan_cline_family('Cline', [self.home])
+        total = data.summarize(1, self.end)[0]
+        self.assertEqual((data.files, data.duplicates), (2, 1))
+        self.assertEqual(total, Usage(125, 100, 60, 25, written=10))
+        self.assertEqual(data.summarize(1, self.end, group='model')[2],
+                         {'anthropic/sonnet': Usage(100, 80, 60, 20, written=10),
+                          '': Usage(25, 20, 0, 5)})
+
+    def test_cline_request_fallbacks_and_bad_records(self):
+        ts = int(self.now.timestamp() * 1000)
+        self.assertIsNone(cline_record(dict(type='ask', ask='text'), 't'))
+        text = json.dumps(dict(tokensIn=10, tokensOut=3, cacheReads=4, cacheWrites=1, model='m'))
+        raw, msg, outputs, reported = cline_record(dict(type='say', say='api_req_finished', ts=ts, text=text), 't')
+        self.assertEqual((reported, outputs), (10, 3))
+        _, model, key, usage = cline_usage(raw, msg, outputs, reported)
+        self.assertEqual((model, usage.total, usage.written), ('m', 13, 1))
+        info = dict(modelId='m2', providerId='openrouter')
+        _, fallback_model, _, fallback_usage = cline_usage(dict(tokensIn=5, tokensOut=2), dict(ts=ts, modelInfo=info), 2, 5)
+        self.assertEqual((fallback_model, fallback_usage.total), ('openrouter/m2', 7))
+        with self.assertRaises(ValueError):
+            cline_record(dict(type='say', say='api_req_finished', ts=ts,
+                              request=dict(tokensIn='10', tokensOut=1)), 't')
+        with self.assertRaises(ValueError):
+            cline_usage(dict(tokensIn=5, tokensOut=2, cacheReads=9), dict(ts=ts), 2, 5)
+        with self.assertRaises(ValueError):
+            cline_usage(dict(tokensIn=5, tokensOut=2), dict(), 2, 5)
+
+    def test_cline_family_roots_separate_the_tools(self):
+        storage = self.home / 'AppData' / 'Code' / 'User' / 'globalStorage'
+        (storage / 'saoudrizwan.claude-dev' / 'tasks' / 'one').mkdir(parents=True)
+        (storage / 'roocodeinc.roo-cline' / 'tasks' / 'two').mkdir(parents=True)
+        (storage / 'other').mkdir()
+        with patch.dict(os.environ, APPDATA=str(self.home / 'AppData')):
+            cline = cline_family_roots('cline')
+            roo = cline_family_roots('roo')
+        self.assertIn(storage / 'saoudrizwan.claude-dev', cline)
+        self.assertNotIn(storage / 'roocodeinc.roo-cline', cline)
+        self.assertEqual(roo, [storage / 'roocodeinc.roo-cline'])
+
+    def test_cline_extension_match(self):
+        self.assertTrue(cline_extension_match('saoudrizwan.claude-dev', 'cline'))
+        self.assertTrue(cline_extension_match('roocodeinc.roo-cline', 'roo'))
+        self.assertFalse(cline_extension_match('roocodeinc.roo-cline', 'cline'))
+        self.assertFalse(cline_extension_match('saoudrizwan.claude-dev', 'roo'))
+        self.assertFalse(cline_extension_match('anthropic.claude-code', 'cline'))
 
     def test_joined_clients_separate_same_names_and_sessions(self):
         sources = [LogData(client='Codex'), LogData(client='Claude Code')]
